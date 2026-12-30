@@ -10,8 +10,11 @@ anyhow = "1"
 calloop = "0.14"
 calloop-wayland-source = "0.4"
 cosmic-text = "0.15"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
 smithay-client-toolkit = { version = "0.21", default-features = false }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+toml = "1"
 wayland-client = "0.31"
 
 [dev-dependencies]

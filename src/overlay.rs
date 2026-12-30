@@ -30,6 +30,7 @@ use wayland_client::{
 
 use crate::{
     Indicator,
+    config::Appearance,
     leds::Watcher,
     panel::{HEIGHT, Panel, WIDTH},
     session::Claim,
@@ -74,7 +75,7 @@ pub fn run(claim: Claim) -> Result<()> {
         pool: SlotPool::new((WIDTH * HEIGHT * 4) as usize, &shm)
             .context("allocate the Volt buffer pool")?,
         shm,
-        panel: Panel::new(),
+        panel: Panel::new(Appearance::load()),
         surface: None,
         indicator: None,
         expires: Instant::now(),

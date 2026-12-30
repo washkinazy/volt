@@ -1,0 +1,17 @@
+# Leave empty to use the Nord Dark settings below.
+# Set "themes/nord.toml" or point to another TOML file to import a theme.
+theme = ""
+
+# Leave empty to use the system sans-serif font.
+font = ""
+
+[colors]
+card = "#3B4252"
+border = "#4C566A"
+text = "#ECEFF4"
+muted_text = "#D8DEE9"
+accent = "#88C0D0"
+track = "#2E3440"
+
+[panel]
+corner_radius = 18

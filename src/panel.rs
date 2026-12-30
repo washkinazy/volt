@@ -2,23 +2,37 @@ use anyhow::{Context, Result};
 use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 
-use crate::Indicator;
+use crate::{
+    Indicator,
+    config::{Appearance, Theme},
+};
 
 pub const WIDTH: u32 = 304;
 pub const HEIGHT: u32 = 84;
-const ACCENT: [u8; 4] = [255, 183, 92, 255];
-const SECONDARY: [u8; 4] = [194, 203, 217, 255];
 
 pub struct Panel {
     fonts: FontSystem,
     glyphs: SwashCache,
+    theme: Theme,
+    family: Option<String>,
 }
 
 impl Panel {
-    pub fn new() -> Self {
+    pub fn new(appearance: Appearance) -> Self {
+        let fonts = FontSystem::new();
+        let family = appearance.font.as_ref().and_then(|name| {
+            fonts
+                .db()
+                .faces()
+                .flat_map(|face| &face.families)
+                .find(|(family, _)| family.eq_ignore_ascii_case(name))
+                .map(|(family, _)| family.clone())
+        });
         Self {
-            fonts: FontSystem::new(),
+            fonts,
             glyphs: SwashCache::new(),
+            theme: appearance.theme,
+            family,
         }
     }
 
@@ -35,25 +49,37 @@ impl Panel {
         let width = width as f32;
         let height = height as f32;
         let (label, status, level, active) = description(indicator);
-        let accent = if active { ACCENT } else { SECONDARY };
+        let colors = &self.theme.colors;
+        let muted = colors.muted_text.0;
+        let status_color = if active { colors.text.0 } else { muted };
+        let accent = if active { colors.accent.0 } else { muted };
+        let track_color = colors.track.0;
+        let radius = self.theme.panel.corner_radius;
         let transform = Transform::from_scale(factor, factor);
 
         rounded(
             &mut canvas,
             [0.0, 0.0, width, height],
-            18.0,
-            [59, 68, 82, 255],
+            radius,
+            colors.border.0,
             transform,
         );
         rounded(
             &mut canvas,
             [1.0, 1.0, width - 2.0, height - 2.0],
-            17.0,
-            [23, 29, 39, 255],
+            (radius - 1.0).max(0.0),
+            colors.card.0,
             transform,
         );
-        self.text(&mut canvas, label, [20.0, 15.0], 15.0, factor, SECONDARY);
-        self.text(&mut canvas, &status, [20.0, 37.0], 22.0, factor, accent);
+        self.text(&mut canvas, label, [20.0, 15.0], 15.0, factor, muted);
+        self.text(
+            &mut canvas,
+            &status,
+            [20.0, 37.0],
+            22.0,
+            factor,
+            status_color,
+        );
 
         if let Some(level) = level {
             let track = (width - 135.0).max(12.0);
@@ -61,7 +87,7 @@ impl Panel {
                 &mut canvas,
                 [114.0, 47.0, track, 8.0],
                 4.0,
-                [59, 68, 82, 255],
+                track_color,
                 transform,
             );
             if level > 0 {
@@ -102,7 +128,11 @@ impl Panel {
             &mut self.fonts,
             value,
             &Attrs::new()
-                .family(Family::SansSerif)
+                .family(
+                    self.family
+                        .as_deref()
+                        .map_or(Family::SansSerif, Family::Name),
+                )
                 .weight(Weight::SEMIBOLD),
             Shaping::Advanced,
             None,
