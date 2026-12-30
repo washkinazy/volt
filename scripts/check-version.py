@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Validate the release version without updating manifests or dependencies."""
+
+import argparse
+import json
+import re
+import tomllib
+from pathlib import Path
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tag")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    version = (root / "VERSION").read_text().strip()
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise SystemExit(f"Invalid release version: {version}")
+    package = tomllib.loads((root / "Cargo.toml").read_text())["package"]
+    if package["version"] != version:
+        raise SystemExit("VERSION and Cargo package version differ")
+    lock = tomllib.loads((root / "Cargo.lock").read_text())
+    entries = [
+        item for item in lock["package"]
+        if "source" not in item and item["name"] == package["name"]
+    ]
+    if len(entries) != 1 or entries[0]["version"] != version:
+        raise SystemExit(f"Cargo.lock version mismatch for {package['name']}")
+    manifest = json.loads((root / ".release-please-manifest.json").read_text())
+    if manifest != {".": version}:
+        raise SystemExit("VERSION and Release Please manifest differ")
+    if args.tag and args.tag != f"v{version}":
+        raise SystemExit(f"Tag {args.tag} does not match v{version}")
+    print(f"Release versions agree: {version}")
+
+
+if __name__ == "__main__":
+    main()

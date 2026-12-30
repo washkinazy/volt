@@ -1,0 +1,170 @@
+name: Check Rust
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.diff.outputs.build }}
+      markdown: ${{ steps.diff.outputs.markdown }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select required checks
+        id: diff
+        env:
+          RELEASE_PR: >-
+            ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.id == github.event.repository.owner.id && github.head_ref == 'release-please--branches--main' && contains(github.event.pull_request.labels.*.name, 'autorelease: pending') }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          build=true
+          markdown=false
+          if [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+            markdown=$(python3 scripts/release-only.py "$BASE_SHA" "$HEAD_SHA" --markdown-only)
+            if [ "$markdown" = true ]; then
+              build=false
+            else
+              args=("$BASE_SHA" "$HEAD_SHA")
+              if [ "$RELEASE_PR" = true ]; then
+                args+=(--release-pr)
+              fi
+              build=$(python3 scripts/release-only.py "${args[@]}")
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "markdown=$markdown" >> "$GITHUB_OUTPUT"
+  workflow-validation:
+    needs: classify
+    if: needs.classify.outputs.markdown != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test CI selection
+        run: python3 scripts/test-ci-selection.py
+      - name: Validate workflows
+        run: |
+          curl --fail --silent --show-error --location https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+  dependency-audit:
+    needs: classify
+    if: needs.classify.outputs.markdown != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Audit Cargo.lock with RustSec
+        run: |
+          archive=cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz
+          curl --fail --silent --show-error --location "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  $RUNNER_TEMP/$archive" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" "${archive%.tgz}/cargo-audit"
+          args=(--deny unsound --deny yanked)
+          case "${GITHUB_REPOSITORY##*/}" in
+            veil|vantage)
+              # Iced's lockfile also includes its optional GPU renderer.
+              # Only waive the GPU dependency advisory when Linux builds contain no lru.
+              graph=$(cargo tree --locked --target x86_64-unknown-linux-gnu --prefix none --format '{p}')
+              if ! grep -q '^lru v' <<< "$graph"; then
+                args+=(--ignore RUSTSEC-2026-0253)
+              fi
+              ;;
+          esac
+          "$RUNNER_TEMP/${archive%.tgz}/cargo-audit" audit "${args[@]}"
+  check:
+    needs: classify
+    if: needs.classify.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ['44', '45']
+    container: registry.fedoraproject.org/fedora:${{ matrix.fedora }}
+    steps:
+      - name: Install build tools and native libraries
+        run: dnf install -y git rust cargo rustfmt clippy gcc just python3 pkgconf-pkg-config wayland-devel libxkbcommon-devel pam-devel
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Check Rust source
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+          cargo test --workspace --locked --offline
+          cargo build --workspace --locked --offline
+          cargo doc --workspace --no-deps --locked --offline
+      - name: Test local installation and removal
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          package=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["name"])')
+          install_home=$(mktemp -d "$RUNNER_TEMP/install.XXXXXX")
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+          export HOME="$install_home"
+          export XDG_DATA_HOME="$install_home/.local/share"
+          just install
+          test "$("$HOME/.local/bin/$package" --version)" = "$package $(cat VERSION)"
+          just uninstall
+          test ! -e "$HOME/.local/bin/$package"
+  release-config:
+    needs: classify
+    if: needs.classify.outputs.markdown != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test release configuration
+        run: |
+          npm install --prefix "$RUNNER_TEMP/release-tools" --ignore-scripts --no-audit --no-fund release-please@17.6.0 ajv@8.17.1
+          python3 scripts/check-version.py
+          NODE_PATH="$RUNNER_TEMP/release-tools/node_modules" node scripts/test-release.cjs
+  ci:
+    name: CI
+    if: always()
+    needs: [classify, workflow-validation, dependency-audit, check, release-config]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all applicable checks
+        env:
+          CLASSIFY: ${{ needs.classify.result }}
+          WORKFLOWS: ${{ needs.workflow-validation.result }}
+          AUDIT: ${{ needs.dependency-audit.result }}
+          RELEASE: ${{ needs.release-config.result }}
+          BUILD_REQUIRED: ${{ needs.classify.outputs.build }}
+          BUILD: ${{ needs.check.result }}
+          MARKDOWN_ONLY: ${{ needs.classify.outputs.markdown }}
+        run: |
+          test "$CLASSIFY" = success
+          if [ "$MARKDOWN_ONLY" = true ]; then
+            test "$BUILD_REQUIRED" = false
+            test "$WORKFLOWS" = skipped
+            test "$AUDIT" = skipped
+            test "$RELEASE" = skipped
+            test "$BUILD" = skipped
+            exit 0
+          fi
+          test "$MARKDOWN_ONLY" = false
+          test "$WORKFLOWS" = success
+          test "$AUDIT" = success
+          test "$RELEASE" = success
+          if [ "$BUILD_REQUIRED" = true ]; then
+            test "$BUILD" = success
+          else
+            test "$BUILD_REQUIRED" = false
+            test "$BUILD" = skipped
+          fi

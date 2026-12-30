@@ -7,7 +7,6 @@ scope and command behavior. Follow Vigil's branch, review, and validation patter
 - Keep application code here and session startup and personal preferences in
   the dotfiles repository. Preserve unrelated work.
 - For the local prototype, use `just install` to install to `~/.local/bin/volt`.
-  Set up the remote repository and PR workflow after the prototype is stable.
   Add Fedora RPM and COPR publishing when the suite is ready for packaging.
 - Do not select a license or claim compatibility with untested compositors.
 
@@ -21,16 +20,16 @@ scope and command behavior. Follow Vigil's branch, review, and validation patter
 3. Test and review the diff for correctness, security, and maintainability.
    Assign testing and final audit to separate agents where available. Address
    findings and rerun the affected checks.
-4. After the remote workflow is set up, open a draft PR against `main` with a
+4. Open a draft PR against `main` with a
    Conventional Commit title, a change summary, and validation results. Mark it
    ready after the required checks pass on the reviewed head. If the base
    advances, update the branch and rerun validation. Confirm the merge and sync
    local `main` before calling the PR complete.
 
-When CI is added, use a lightweight required check for Markdown-only PRs so
-they can auto-merge. Skip builds, tests, Release Please, and COPR for
-Markdown-only changes. Mixed changes retain normal validation. Release Please
-will own version bumps once release automation is configured.
+The main ruleset requires the `CI` check. Markdown-only changes run a
+lightweight gate and skip builds, tests, and Release Please. Mixed changes
+retain normal validation. Owner-authored PRs and Cargo-only Dependabot PRs
+can auto-merge after validation. Release Please owns version bumps.
 
 ## Architecture and implementation
 
