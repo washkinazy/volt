@@ -15,10 +15,30 @@ just install
 Run `just uninstall` to remove the local binary. Stop any running `volt daemon`
 before uninstalling or restarting with a new build.
 
+## Appearance
+
+`just install` seeds `~/.config/volt/config.toml` and `themes/nord.toml` in
+the same directory. Volt uses `$XDG_CONFIG_HOME/volt` when
+`XDG_CONFIG_HOME` is an absolute path. Reinstalling and uninstalling preserve
+your settings.
+
+The config lists the Nord Dark defaults under `[colors]` and `[panel]`.
+Set colors using six-digit hex values. The panel's `corner_radius` is in
+logical pixels and accepts values from 0 to 42. Set `font` to an installed
+font family or leave it blank for the system sans-serif font.
+
+Set `theme` to a TOML file to use its colors and radius in place of the
+inline settings. Paths can be absolute, start with `~/`, or be relative
+to `config.toml`. Leave `theme` empty to edit the inline values, or start
+from the bundled `themes/nord.toml`. The daemon reads the configuration at
+startup, so restart it after editing these settings.
+
 ## Niri
 
 Add Volt at session startup to watch keyboard lock state. The media commands
-can also start Volt the first time they are used.
+can also start Volt the first time they are used. Run Volt as the logged-in
+user. It uses the named compositor socket from `WAYLAND_DISPLAY` and keeps
+notifications in the user's private `XDG_RUNTIME_DIR`.
 
 ```kdl
 spawn-at-startup "~/.local/bin/volt" "daemon"

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod config;
 mod controls;
 mod leds;
 mod overlay;

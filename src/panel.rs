@@ -2,23 +2,50 @@ use anyhow::{Context, Result};
 use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 
-use crate::Indicator;
+use crate::{
+    Indicator,
+    config::{Appearance, Theme},
+};
 
 pub const WIDTH: u32 = 304;
 pub const HEIGHT: u32 = 84;
-const ACCENT: [u8; 4] = [255, 183, 92, 255];
-const SECONDARY: [u8; 4] = [194, 203, 217, 255];
+const VOLUME_HEIGHT: u32 = 54;
+const TRACK_HEIGHT: f32 = 4.0;
+const LABEL_SIZE: f32 = 11.25;
+const STATUS_SIZE: f32 = 16.5;
+const LINE_SPACING: f32 = 3.0;
+
+pub fn height(indicator: Indicator) -> u32 {
+    if matches!(indicator, Indicator::Volume(_)) {
+        VOLUME_HEIGHT
+    } else {
+        HEIGHT
+    }
+}
 
 pub struct Panel {
     fonts: FontSystem,
     glyphs: SwashCache,
+    theme: Theme,
+    family: Option<String>,
 }
 
 impl Panel {
-    pub fn new() -> Self {
+    pub fn new(appearance: Appearance) -> Self {
+        let fonts = FontSystem::new();
+        let family = appearance.font.as_ref().and_then(|name| {
+            fonts
+                .db()
+                .faces()
+                .flat_map(|face| &face.families)
+                .find(|(family, _)| family.eq_ignore_ascii_case(name))
+                .map(|(family, _)| family.clone())
+        });
         Self {
-            fonts: FontSystem::new(),
+            fonts,
             glyphs: SwashCache::new(),
+            theme: appearance.theme,
+            family,
         }
     }
 
@@ -35,40 +62,71 @@ impl Panel {
         let width = width as f32;
         let height = height as f32;
         let (label, status, level, active) = description(indicator);
-        let accent = if active { ACCENT } else { SECONDARY };
+        let colors = &self.theme.colors;
+        let muted = colors.muted_text.0;
+        let status_color = if active { colors.text.0 } else { muted };
+        let accent = if active { colors.accent.0 } else { muted };
+        let track_color = colors.track.0;
+        let radius = self.theme.panel.corner_radius;
         let transform = Transform::from_scale(factor, factor);
 
         rounded(
             &mut canvas,
             [0.0, 0.0, width, height],
-            18.0,
-            [59, 68, 82, 255],
+            radius,
+            colors.border.0,
             transform,
         );
         rounded(
             &mut canvas,
             [1.0, 1.0, width - 2.0, height - 2.0],
-            17.0,
-            [23, 29, 39, 255],
+            (radius - 1.0).max(0.0),
+            colors.card.0,
             transform,
         );
-        self.text(&mut canvas, label, [20.0, 15.0], 15.0, factor, SECONDARY);
-        self.text(&mut canvas, &status, [20.0, 37.0], 22.0, factor, accent);
+        let (track_x, track_y) = if let Some(label) = label {
+            let label_y = 24.0 - (LABEL_SIZE + LINE_SPACING) / 2.0;
+            self.text(
+                &mut canvas,
+                label,
+                [20.0, label_y],
+                LABEL_SIZE,
+                factor,
+                muted,
+            );
+            (114.0, 49.0)
+        } else {
+            (90.0, (height - TRACK_HEIGHT) / 2.0)
+        };
+        let status_y = track_y + (TRACK_HEIGHT - STATUS_SIZE - LINE_SPACING) / 2.0;
+        self.text(
+            &mut canvas,
+            &status,
+            [20.0, status_y],
+            STATUS_SIZE,
+            factor,
+            status_color,
+        );
 
         if let Some(level) = level {
-            let track = (width - 135.0).max(12.0);
+            let track = (width - track_x - 20.0).max(0.0);
             rounded(
                 &mut canvas,
-                [114.0, 47.0, track, 8.0],
-                4.0,
-                [59, 68, 82, 255],
+                [track_x, track_y, track, TRACK_HEIGHT],
+                TRACK_HEIGHT / 2.0,
+                track_color,
                 transform,
             );
             if level > 0 {
                 rounded(
                     &mut canvas,
-                    [114.0, 47.0, track * f32::from(level) / 100.0, 8.0],
-                    4.0,
+                    [
+                        track_x,
+                        track_y,
+                        track * f32::from(level) / 100.0,
+                        TRACK_HEIGHT,
+                    ],
+                    TRACK_HEIGHT / 2.0,
                     accent,
                     transform,
                 );
@@ -96,13 +154,17 @@ impl Panel {
     ) {
         let mut buffer = Buffer::new(
             &mut self.fonts,
-            Metrics::new(size * scale, (size + 3.0) * scale),
+            Metrics::new(size * scale, (size + LINE_SPACING) * scale),
         );
         buffer.set_text(
             &mut self.fonts,
             value,
             &Attrs::new()
-                .family(Family::SansSerif)
+                .family(
+                    self.family
+                        .as_deref()
+                        .map_or(Family::SansSerif, Family::Name),
+                )
                 .weight(Weight::SEMIBOLD),
             Shaping::Advanced,
             None,
@@ -139,20 +201,20 @@ impl Panel {
     }
 }
 
-fn description(indicator: Indicator) -> (&'static str, String, Option<u8>, bool) {
+fn description(indicator: Indicator) -> (Option<&'static str>, String, Option<u8>, bool) {
     let level = |label, value| (label, format!("{value}%"), Some(value), true);
-    let toggle = |label, on| (label, if on { "On" } else { "Off" }.into(), None, on);
+    let toggle = |label, on| (Some(label), if on { "On" } else { "Off" }.into(), None, on);
     match indicator {
-        Indicator::Volume(value) => level("Volume", value),
-        Indicator::Muted => ("Volume", "Muted".into(), None, false),
+        Indicator::Volume(value) => level(None, value),
+        Indicator::Muted => (Some("Volume"), "Muted".into(), None, false),
         Indicator::Microphone(on) => (
-            "Microphone",
+            Some("Microphone"),
             if on { "On" } else { "Muted" }.into(),
             None,
             on,
         ),
-        Indicator::Brightness(value) => level("Brightness", value),
-        Indicator::KeyboardBrightness(value) => level("Keyboard backlight", value),
+        Indicator::Brightness(value) => level(Some("Brightness"), value),
+        Indicator::KeyboardBrightness(value) => level(Some("Keyboard backlight"), value),
         Indicator::CapsLock(on) => toggle("Caps Lock", on),
         Indicator::NumLock(on) => toggle("Num Lock", on),
         Indicator::ScrollLock(on) => toggle("Scroll Lock", on),
