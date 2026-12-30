@@ -1,0 +1,59 @@
+# Volt
+
+Volt is a Wayland on-screen display for volume, speaker mute, microphone mute,
+brightness, and keyboard locks. It uses a click-through overlay that updates in
+place and disappears when the controls stop changing.
+
+## Local installation
+
+Build and install with Rust 1.89 or newer and Just.
+
+```sh
+just install
+```
+
+Run `just uninstall` to remove the local binary. Stop any running `volt daemon`
+before uninstalling or restarting with a new build.
+
+## Niri
+
+Add Volt at session startup to watch keyboard lock state. The media commands
+can also start Volt the first time they are used.
+
+```kdl
+spawn-at-startup "~/.local/bin/volt" "daemon"
+
+binds {
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "~/.local/bin/volt" "--output-volume" "raise"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "~/.local/bin/volt" "--output-volume" "lower"; }
+    XF86AudioMute allow-when-locked=true { spawn "~/.local/bin/volt" "--output-volume" "mute-toggle"; }
+    XF86AudioMicMute allow-when-locked=true { spawn "~/.local/bin/volt" "--input-volume" "mute-toggle"; }
+    XF86MonBrightnessUp allow-when-locked=true { spawn "~/.local/bin/volt" "--brightness" "raise"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "~/.local/bin/volt" "--brightness" "lower"; }
+    XF86KbdBrightnessUp allow-when-locked=true { spawn "~/.local/bin/volt" "--keyboard-brightness" "raise"; }
+    XF86KbdBrightnessDown allow-when-locked=true { spawn "~/.local/bin/volt" "--keyboard-brightness" "lower"; }
+}
+```
+
+Merge the media entries into the existing `binds` block. Niri controls how the
+overlay appears during a locked session. Media changes can still succeed if
+the compositor hides the overlay.
+
+## System dependencies
+
+- Wayland with layer shell and an installed sans-serif font.
+- WirePlumber's `wpctl` for default audio output and microphone. Volume changes
+  in 5 percentage point steps and is capped at 100%.
+- `brightnessctl` for built-in displays and keyboard backlights. On systems
+  without a built-in backlight, Volt uses `ddcutil` with the first DDC/CI display.
+  This requires a monitor that supports brightness control over DDC/CI and
+  user access to its I²C device.
+- GNU Coreutils `timeout` to bound the runtime of backend commands.
+- Caps Lock, Num Lock, and Scroll Lock each need a readable Linux input LED
+  brightness entry and a compositor that updates it. Volt samples these
+  entries every 100 ms and checks for newly attached keyboards every 2 seconds.
+  The daemon reads LED state directly as a normal user.
+
+Some XKB layouts leave the Scroll Lock LED unchanged by default. If you use
+Scroll Lock as a toggle, add `scrolllock:mod3` to the comma-separated
+`options` in your Niri `input.keyboard.xkb` settings.

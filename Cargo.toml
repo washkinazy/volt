@@ -1,0 +1,18 @@
+[package]
+name = "volt"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Wayland on-screen display for media controls and keyboard locks"
+
+[dependencies]
+anyhow = "1"
+calloop = "0.14"
+calloop-wayland-source = "0.4"
+cosmic-text = "0.15"
+smithay-client-toolkit = { version = "0.21", default-features = false }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+wayland-client = "0.31"
+
+[dev-dependencies]
+tempfile = "3"
