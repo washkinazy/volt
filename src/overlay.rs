@@ -138,12 +138,26 @@ pub fn run(claim: Claim) -> Result<()> {
         } else {
             next_sample
         };
-        event_loop
-            .dispatch(
-                deadline.saturating_duration_since(Instant::now()),
-                &mut overlay,
-            )
-            .context("dispatch Volt events")?;
+        if let Err(error) = event_loop.dispatch(
+            deadline.saturating_duration_since(Instant::now()),
+            &mut overlay,
+        ) {
+            let error = anyhow::Error::new(error);
+            let disconnected = error.chain().any(|cause| {
+                cause.downcast_ref::<io::Error>().is_some_and(|error| {
+                    matches!(
+                        error.kind(),
+                        io::ErrorKind::BrokenPipe
+                            | io::ErrorKind::ConnectionReset
+                            | io::ErrorKind::UnexpectedEof
+                    )
+                })
+            });
+            if disconnected {
+                return Ok(());
+            }
+            return Err(error).context("dispatch Volt events");
+        }
     }
 }
 
