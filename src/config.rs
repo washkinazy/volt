@@ -92,7 +92,7 @@ pub(crate) struct Theme {
     pub(crate) panel: PanelStyle,
 }
 
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub(crate) struct Colors {
     pub(crate) card: Color,
