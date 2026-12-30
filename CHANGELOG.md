@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/washkinazy/volt/compare/v1.0.1...v1.1.0) (2026-12-30)
+
+
+### Features
+
+* improve lock and mute notifications and volume controls ([#12](https://github.com/washkinazy/volt/issues/12)) ([9e4ee3e](https://github.com/washkinazy/volt/commit/9e4ee3e60faf6b60cbad8b0a1ff73c77075527b1))
+
 ## [1.0.1](https://github.com/washkinazy/volt/compare/v1.0.0...v1.0.1) (2026-12-30)
 
 
