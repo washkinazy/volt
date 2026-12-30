@@ -32,16 +32,18 @@ use crate::{
     Indicator,
     config::Appearance,
     leds::Watcher,
-    panel::{HEIGHT, Panel, WIDTH},
+    panel::{self, HEIGHT, Panel, WIDTH},
     session::Claim,
 };
 
+const BOTTOM_MARGIN: i32 = 64;
 const SHOW_FOR: Duration = Duration::from_millis(1300);
 const SAMPLE_EVERY: Duration = Duration::from_millis(100);
 const DISCOVER_EVERY: Duration = Duration::from_secs(2);
 
 struct Surface {
     layer: LayerSurface,
+    requested_height: u32,
     size: Option<(u32, u32)>,
     scale: i32,
     frame_pending: bool,
@@ -167,9 +169,15 @@ impl Overlay {
         self.indicator = Some(indicator);
         self.expires = Instant::now() + SHOW_FOR;
         self.dirty = true;
-        if self.surface.is_some() {
+        let requested_height = panel::height(indicator);
+        if self
+            .surface
+            .as_ref()
+            .is_some_and(|surface| surface.requested_height == requested_height)
+        {
             return;
         }
+        self.surface = None;
         let region = match Region::new(&self.compositor) {
             Ok(region) => region,
             Err(error) => {
@@ -182,14 +190,15 @@ impl Overlay {
         let layer =
             self.shell
                 .create_layer_surface(handle, surface, Layer::Overlay, Some("volt"), None);
-        layer.set_size(WIDTH, HEIGHT);
+        layer.set_size(WIDTH, requested_height);
         layer.set_anchor(Anchor::BOTTOM);
-        layer.set_margin(0, 0, 42, 0);
+        layer.set_margin(0, 0, BOTTOM_MARGIN, 0);
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.commit();
         self.surface = Some(Surface {
             layer,
+            requested_height,
             size: None,
             scale: 1,
             frame_pending: false,
@@ -267,9 +276,9 @@ impl LayerShellHandler for Overlay {
             surface.size = Some((
                 if width == 0 { WIDTH } else { width.min(WIDTH) },
                 if height == 0 {
-                    HEIGHT
+                    surface.requested_height
                 } else {
-                    height.min(HEIGHT)
+                    height.min(surface.requested_height)
                 },
             ));
             self.dirty = true;

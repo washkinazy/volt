@@ -143,7 +143,7 @@ pub(crate) struct PanelStyle {
 impl Default for PanelStyle {
     fn default() -> Self {
         Self {
-            corner_radius: 18.0,
+            corner_radius: 10.0,
         }
     }
 }
@@ -194,7 +194,7 @@ mod tests {
         fs::write(&theme_path, "[colors]\naccent = '#é0123'\n")?;
         let fallback = Appearance::load_from(dir.path(), None);
         assert_eq!(fallback.theme.colors.accent.0, [0x12, 0x34, 0x56, 255]);
-        assert_eq!(fallback.theme.panel.corner_radius, 18.0);
+        assert_eq!(fallback.theme.panel.corner_radius, 10.0);
         Ok(())
     }
 }

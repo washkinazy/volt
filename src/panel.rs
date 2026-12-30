@@ -9,6 +9,16 @@ use crate::{
 
 pub const WIDTH: u32 = 304;
 pub const HEIGHT: u32 = 84;
+const VOLUME_HEIGHT: u32 = 54;
+const TRACK_HEIGHT: f32 = 4.0;
+
+pub fn height(indicator: Indicator) -> u32 {
+    if matches!(indicator, Indicator::Volume(_)) {
+        VOLUME_HEIGHT
+    } else {
+        HEIGHT
+    }
+}
 
 pub struct Panel {
     fonts: FontSystem,
@@ -71,30 +81,40 @@ impl Panel {
             colors.card.0,
             transform,
         );
-        self.text(&mut canvas, label, [20.0, 15.0], 15.0, factor, muted);
+        let (status_y, track_x, track_y) = if let Some(label) = label {
+            self.text(&mut canvas, label, [20.0, 15.0], 15.0, factor, muted);
+            (37.0, 114.0, 49.0)
+        } else {
+            ((height - 25.0) / 2.0, 90.0, (height - TRACK_HEIGHT) / 2.0)
+        };
         self.text(
             &mut canvas,
             &status,
-            [20.0, 37.0],
+            [20.0, status_y],
             22.0,
             factor,
             status_color,
         );
 
         if let Some(level) = level {
-            let track = (width - 135.0).max(12.0);
+            let track = (width - track_x - 20.0).max(0.0);
             rounded(
                 &mut canvas,
-                [114.0, 47.0, track, 8.0],
-                4.0,
+                [track_x, track_y, track, TRACK_HEIGHT],
+                TRACK_HEIGHT / 2.0,
                 track_color,
                 transform,
             );
             if level > 0 {
                 rounded(
                     &mut canvas,
-                    [114.0, 47.0, track * f32::from(level) / 100.0, 8.0],
-                    4.0,
+                    [
+                        track_x,
+                        track_y,
+                        track * f32::from(level) / 100.0,
+                        TRACK_HEIGHT,
+                    ],
+                    TRACK_HEIGHT / 2.0,
                     accent,
                     transform,
                 );
@@ -169,20 +189,20 @@ impl Panel {
     }
 }
 
-fn description(indicator: Indicator) -> (&'static str, String, Option<u8>, bool) {
+fn description(indicator: Indicator) -> (Option<&'static str>, String, Option<u8>, bool) {
     let level = |label, value| (label, format!("{value}%"), Some(value), true);
-    let toggle = |label, on| (label, if on { "On" } else { "Off" }.into(), None, on);
+    let toggle = |label, on| (Some(label), if on { "On" } else { "Off" }.into(), None, on);
     match indicator {
-        Indicator::Volume(value) => level("Volume", value),
-        Indicator::Muted => ("Volume", "Muted".into(), None, false),
+        Indicator::Volume(value) => level(None, value),
+        Indicator::Muted => (Some("Volume"), "Muted".into(), None, false),
         Indicator::Microphone(on) => (
-            "Microphone",
+            Some("Microphone"),
             if on { "On" } else { "Muted" }.into(),
             None,
             on,
         ),
-        Indicator::Brightness(value) => level("Brightness", value),
-        Indicator::KeyboardBrightness(value) => level("Keyboard backlight", value),
+        Indicator::Brightness(value) => level(Some("Brightness"), value),
+        Indicator::KeyboardBrightness(value) => level(Some("Keyboard backlight"), value),
         Indicator::CapsLock(on) => toggle("Caps Lock", on),
         Indicator::NumLock(on) => toggle("Num Lock", on),
         Indicator::ScrollLock(on) => toggle("Scroll Lock", on),
