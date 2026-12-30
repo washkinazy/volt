@@ -63,7 +63,8 @@ the compositor hides the overlay.
 
 - Wayland with layer shell and an installed sans-serif font.
 - WirePlumber's `wpctl` for default audio output and microphone. Volume changes
-  in 5 percentage point steps and is capped at 100%.
+  in 5 percentage point steps and is capped at 100%. Raising or lowering the
+  volume unmutes the output first if it is muted.
 - `brightnessctl` for built-in displays and keyboard backlights. On systems
   without a built-in backlight, Volt uses `ddcutil` with the first DDC/CI display.
   This requires a monitor that supports brightness control over DDC/CI and

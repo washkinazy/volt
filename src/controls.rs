@@ -2,6 +2,8 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail, ensure};
 
+const SINK: &str = "@DEFAULT_AUDIO_SINK@";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Indicator {
     Volume(u8),
@@ -97,10 +99,13 @@ impl Action {
     }
 
     pub fn apply(self) -> Result<Indicator> {
-        const SINK: &str = "@DEFAULT_AUDIO_SINK@";
         const SOURCE: &str = "@DEFAULT_AUDIO_SOURCE@";
         match self {
             Self::Volume(direction) => {
+                let (_, muted) = volume_state(SINK)?;
+                if muted {
+                    command("wpctl", &["set-mute", SINK, "0"])?;
+                }
                 command(
                     "wpctl",
                     &["set-volume", "--limit", "1.0", SINK, direction.delta()],
@@ -113,7 +118,7 @@ impl Action {
             }
             Self::ToggleMicrophone => {
                 command("wpctl", &["set-mute", SOURCE, "toggle"])?;
-                let (_, muted) = audio_state(&command("wpctl", &["get-volume", SOURCE])?)?;
+                let (_, muted) = volume_state(SOURCE)?;
                 Ok(Indicator::Microphone(!muted))
             }
             Self::Brightness(direction) => {
@@ -145,9 +150,12 @@ fn command(program: &str, args: &[&str]) -> Result<String> {
     String::from_utf8(output.stdout).with_context(|| format!("read {program} output"))
 }
 
+fn volume_state(target: &str) -> Result<(u8, bool)> {
+    audio_state(&command("wpctl", &["get-volume", target])?)
+}
+
 fn sink_indicator() -> Result<Indicator> {
-    let output = command("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"])?;
-    let (volume, muted) = audio_state(&output)?;
+    let (volume, muted) = volume_state(SINK)?;
     Ok(if muted {
         Indicator::Muted
     } else {
