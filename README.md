@@ -36,7 +36,9 @@ startup, so restart it after editing these settings.
 ## Niri
 
 Add Volt at session startup to watch keyboard lock state. The media commands
-can also start Volt the first time they are used.
+can also start Volt the first time they are used. Run Volt as the logged-in
+user. It uses the named compositor socket from `WAYLAND_DISPLAY` and keeps
+notifications in the user's private `XDG_RUNTIME_DIR`.
 
 ```kdl
 spawn-at-startup "~/.local/bin/volt" "daemon"

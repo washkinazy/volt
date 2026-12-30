@@ -11,6 +11,7 @@ calloop = "0.14"
 calloop-wayland-source = "0.4"
 cosmic-text = "0.15"
 libc = "0.2"
+rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
 smithay-client-toolkit = { version = "0.21", default-features = false }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }

@@ -782,6 +782,7 @@ dependencies = [
  "calloop-wayland-source",
  "cosmic-text",
  "libc",
+ "rustix",
  "serde",
  "smithay-client-toolkit",
  "tempfile",

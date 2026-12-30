@@ -64,7 +64,7 @@ struct Overlay {
 }
 
 pub fn run(claim: Claim) -> Result<()> {
-    let conn = Connection::connect_to_env().context("connect to Wayland")?;
+    let conn = claim.connect()?;
     let (globals, queue) = registry_queue_init(&conn).context("read Wayland globals")?;
     let handle = queue.handle();
     let shm = Shm::bind(&globals, &handle).context("bind Wayland shared memory")?;
@@ -105,6 +105,7 @@ pub fn run(claim: Claim) -> Result<()> {
                     match socket.recv(&mut bytes) {
                         Ok(length) => latest = Indicator::decode(&bytes[..length]).or(latest),
                         Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                         Err(error) => return Err(error),
                     }
                 }
