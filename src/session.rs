@@ -6,7 +6,7 @@ use std::{
     io,
     os::unix::{
         fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
-        net::{UnixDatagram, UnixStream},
+        net::UnixDatagram,
         process::CommandExt,
     },
     path::{Path, PathBuf},
@@ -17,7 +17,6 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use rustix::process::{geteuid, getuid};
-use wayland_client::Connection;
 
 use crate::Indicator;
 
@@ -188,13 +187,6 @@ pub struct Claim {
 }
 
 impl Claim {
-    pub fn connect(&self) -> Result<Connection> {
-        let stream = UnixStream::connect(&self.display.path)
-            .context("connect to the Wayland display socket")?;
-        self.display.verify()?;
-        Connection::from_socket(stream).context("connect to Wayland")
-    }
-
     pub fn listen(self) -> Result<Server> {
         self.display.verify()?;
         remove_socket(&self.path)?;

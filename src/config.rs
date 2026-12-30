@@ -11,7 +11,7 @@ const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 #[derive(Default)]
 pub(crate) struct Appearance {
     pub(crate) font: Option<String>,
-    pub(crate) theme: Theme,
+    pub(crate) theme: Option<Theme>,
 }
 
 #[derive(Default, Deserialize)]
@@ -20,7 +20,25 @@ struct ConfigFile {
     theme: String,
     font: String,
     #[serde(flatten)]
-    inline_theme: Theme,
+    inline_theme: InlineTheme,
+}
+
+#[derive(Default, Deserialize)]
+struct InlineTheme {
+    colors: Option<Colors>,
+    panel: Option<PanelStyle>,
+}
+
+impl InlineTheme {
+    fn into_theme(self) -> Option<Theme> {
+        if self.colors.is_none() && self.panel.is_none() {
+            return None;
+        }
+        Some(Theme {
+            colors: self.colors.unwrap_or_default(),
+            panel: self.panel.unwrap_or_default(),
+        })
+    }
 }
 
 impl Appearance {
@@ -41,10 +59,10 @@ impl Appearance {
         let config = read_toml::<ConfigFile>(&config_dir.join("config.toml")).unwrap_or_default();
         let theme = resolve_path(&config.theme, config_dir, home)
             .and_then(|path| read_toml(&path))
-            .unwrap_or(config.inline_theme);
+            .or_else(|| config.inline_theme.into_theme());
         let font = config.font.trim();
         Self {
-            font: (!font.is_empty()).then(|| font.to_owned()),
+            font: (!font.is_empty() && !font.contains('\0')).then(|| font.to_owned()),
             theme,
         }
     }
@@ -165,11 +183,11 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn shipped_themes_match_builtin_nord() -> anyhow::Result<()> {
+    fn example_follows_gtk_and_optional_nord_matches_builtin_values() -> anyhow::Result<()> {
         let config: ConfigFile = toml::from_str(include_str!("../config.example.toml"))?;
         let imported: Theme = toml::from_str(include_str!("../themes/nord.toml"))?;
         assert!(config.theme.is_empty() && config.font.is_empty());
-        assert_eq!(config.inline_theme, Theme::default());
+        assert!(config.inline_theme.into_theme().is_none());
         assert_eq!(imported, Theme::default());
         Ok(())
     }
@@ -188,13 +206,19 @@ mod tests {
         )?;
         let appearance = Appearance::load_from(dir.path(), None);
         assert_eq!(appearance.font.as_deref(), Some("Inter"));
-        assert_eq!(appearance.theme.colors.accent.0, [0xfe, 0xdc, 0xba, 255]);
-        assert_eq!(appearance.theme.panel.corner_radius, 6.0);
+        let theme = appearance.theme.expect("imported theme");
+        assert_eq!(theme.colors.accent.0, [0xfe, 0xdc, 0xba, 255]);
+        assert_eq!(theme.panel.corner_radius, 6.0);
 
         fs::write(&theme_path, "[colors]\naccent = '#é0123'\n")?;
         let fallback = Appearance::load_from(dir.path(), None);
-        assert_eq!(fallback.theme.colors.accent.0, [0x12, 0x34, 0x56, 255]);
-        assert_eq!(fallback.theme.panel.corner_radius, 10.0);
+        let theme = fallback.theme.expect("inline theme");
+        assert_eq!(theme.colors.accent.0, [0x12, 0x34, 0x56, 255]);
+        assert_eq!(theme.panel.corner_radius, 10.0);
+
+        fs::write(dir.path().join("config.toml"), r#"font = "bad\u0000font""#)?;
+        let fallback = Appearance::load_from(dir.path(), None);
+        assert!(fallback.font.is_none());
         Ok(())
     }
 }
