@@ -106,10 +106,19 @@ impl Action {
                 if muted {
                     command("wpctl", &["set-mute", SINK, "0"])?;
                 }
-                command(
+                let adjustment = command(
                     "wpctl",
                     &["set-volume", "--limit", "1.0", SINK, direction.delta()],
-                )?;
+                );
+                if muted
+                    && adjustment.is_err()
+                    && let Err(error) = command("wpctl", &["set-mute", SINK, "1"])
+                {
+                    eprintln!(
+                        "volt: could not restore speaker mute after the volume change failed. {error:#}"
+                    );
+                }
+                adjustment?;
                 sink_indicator()
             }
             Self::ToggleMute => {
