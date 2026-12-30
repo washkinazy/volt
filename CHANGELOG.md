@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0](https://github.com/washkinazy/volt/compare/v0.1.2...v1.0.0) (2026-12-30)
+
+
+### Features
+
+* add Nord themes and a compact Volt overlay ([b723e87](https://github.com/washkinazy/volt/commit/b723e870865ef125cfc0b49e2615487730760c57))
+
+
+### Bug Fixes
+
+* scope Volt notifications to the active Wayland compositor ([b723e87](https://github.com/washkinazy/volt/commit/b723e870865ef125cfc0b49e2615487730760c57))
+
 ## [0.1.2](https://github.com/washkinazy/volt/compare/v0.1.1...v0.1.2) (2026-12-30)
 
 
