@@ -11,6 +11,9 @@ pub const WIDTH: u32 = 304;
 pub const HEIGHT: u32 = 84;
 const VOLUME_HEIGHT: u32 = 54;
 const TRACK_HEIGHT: f32 = 4.0;
+const LABEL_SIZE: f32 = 11.25;
+const STATUS_SIZE: f32 = 16.5;
+const LINE_SPACING: f32 = 3.0;
 
 pub fn height(indicator: Indicator) -> u32 {
     if matches!(indicator, Indicator::Volume(_)) {
@@ -81,17 +84,26 @@ impl Panel {
             colors.card.0,
             transform,
         );
-        let (status_y, track_x, track_y) = if let Some(label) = label {
-            self.text(&mut canvas, label, [20.0, 15.0], 15.0, factor, muted);
-            (37.0, 114.0, 49.0)
+        let (track_x, track_y) = if let Some(label) = label {
+            let label_y = 24.0 - (LABEL_SIZE + LINE_SPACING) / 2.0;
+            self.text(
+                &mut canvas,
+                label,
+                [20.0, label_y],
+                LABEL_SIZE,
+                factor,
+                muted,
+            );
+            (114.0, 49.0)
         } else {
-            ((height - 25.0) / 2.0, 90.0, (height - TRACK_HEIGHT) / 2.0)
+            (90.0, (height - TRACK_HEIGHT) / 2.0)
         };
+        let status_y = track_y + (TRACK_HEIGHT - STATUS_SIZE - LINE_SPACING) / 2.0;
         self.text(
             &mut canvas,
             &status,
             [20.0, status_y],
-            22.0,
+            STATUS_SIZE,
             factor,
             status_color,
         );
@@ -142,7 +154,7 @@ impl Panel {
     ) {
         let mut buffer = Buffer::new(
             &mut self.fonts,
-            Metrics::new(size * scale, (size + 3.0) * scale),
+            Metrics::new(size * scale, (size + LINE_SPACING) * scale),
         );
         buffer.set_text(
             &mut self.fonts,
