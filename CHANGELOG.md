@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/washkinazy/volt/compare/v1.0.0...v1.0.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** update Volt text dependencies and CI components ([#10](https://github.com/washkinazy/volt/issues/10)) ([1f4d8ff](https://github.com/washkinazy/volt/commit/1f4d8ff3170eba39c9120a12119078971738b607))
+
 ## [1.0.0](https://github.com/washkinazy/volt/compare/v0.1.2...v1.0.0) (2026-12-30)
 
 
