@@ -157,7 +157,6 @@ impl Panel {
             Metrics::new(size * scale, (size + LINE_SPACING) * scale),
         );
         buffer.set_text(
-            &mut self.fonts,
             value,
             &Attrs::new()
                 .family(
@@ -169,7 +168,6 @@ impl Panel {
             Shaping::Advanced,
             None,
         );
-        buffer.shape_until_scroll(&mut self.fonts, false);
         let width = canvas.width() as i32;
         let height = canvas.height() as i32;
         let start_x = (position[0] * scale) as i32;
