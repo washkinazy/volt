@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/washkinazy/volt/compare/v1.2.0...v1.3.0) (2026-12-31)
+
+
+### Features
+
+* publish Fedora packages through COPR ([#16](https://github.com/washkinazy/volt/issues/16)) ([084a4a3](https://github.com/washkinazy/volt/commit/084a4a3c9de67129d60914328682baf9084fcc88))
+
 ## [1.2.0](https://github.com/washkinazy/volt/compare/v1.1.0...v1.2.0) (2026-12-31)
 
 
