@@ -4,6 +4,7 @@
 import argparse
 import json
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -29,6 +30,13 @@ def main():
     manifest = json.loads((root / ".release-please-manifest.json").read_text())
     if manifest != {".": version}:
         raise SystemExit("VERSION and Release Please manifest differ")
+    spec_version = subprocess.check_output(
+        ["rpmspec", "--query", "--srpm", "--qf", "%{VERSION}",
+         str(root / "packaging" / f"{package['name']}.spec")],
+        text=True,
+    )
+    if spec_version != version:
+        raise SystemExit("RPM and Cargo versions differ")
     if args.tag and args.tag != f"v{version}":
         raise SystemExit(f"Tag {args.tag} does not match v{version}")
     print(f"Release versions agree: {version}")

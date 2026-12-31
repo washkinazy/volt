@@ -80,3 +80,16 @@ the compositor hides the overlay.
 Some XKB layouts leave the Scroll Lock LED unchanged by default. If you use
 Scroll Lock as a toggle, add `scrolllock:mod3` to the comma-separated
 `options` in your Niri `input.keyboard.xkb` settings.
+
+## Fedora RPM
+
+```sh
+sudo dnf copr enable washkinazy/vShell
+sudo dnf install volt
+```
+
+The RPM installs `/usr/bin/volt`. Update a session command that points directly
+to a local build before switching it to the packaged executable.
+Example settings and the Nord theme are under `/usr/share/volt/`.
+
+See [release and COPR setup](packaging/COPR.md).

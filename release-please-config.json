@@ -19,6 +19,10 @@
           "type": "toml",
           "path": "Cargo.lock",
           "jsonpath": "$.package[?(@.name.value == 'volt')].version"
+        },
+        {
+          "type": "generic",
+          "path": "packaging/volt.spec"
         }
       ]
     }

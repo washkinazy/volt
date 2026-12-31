@@ -68,6 +68,7 @@ class SelectionTests(unittest.TestCase):
             "src/main.rs",
             "Cargo.lock",
             "Cargo.toml",
+            "packaging/volt.spec",
             "scripts/install.sh",
             "scripts/smoke.py",
             "justfile",
@@ -91,6 +92,18 @@ class SelectionTests(unittest.TestCase):
         self.assertNotEqual(
             selection.normalized("Cargo.toml", before),
             selection.normalized("Cargo.toml", before.replace("2024", "2021")),
+        )
+
+    def test_spec_version_is_the_only_rpm_release_change(self):
+        path = "packaging/volt.spec"
+        before = "Version: 0.2.0\nRequires: foo\n"
+        self.assertEqual(
+            selection.normalized(path, before),
+            selection.normalized(path, before.replace("0.2.0", "0.3.0")),
+        )
+        self.assertNotEqual(
+            selection.normalized(path, before),
+            selection.normalized(path, before.replace("foo", "bar")),
         )
 
     def test_dependency_versions_are_not_release_metadata(self):

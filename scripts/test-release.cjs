@@ -8,6 +8,7 @@ const Ajv = require('ajv');
 const toml = require('@iarna/toml');
 const {Version} = require('release-please/build/src/version');
 const {GenericToml} = require('release-please/build/src/updaters/generic-toml');
+const {Generic} = require('release-please/build/src/updaters/generic');
 const {DefaultVersioningStrategy} = require('release-please/build/src/versioning-strategies/default');
 
 const root = path.resolve(__dirname, '..');
@@ -35,10 +36,14 @@ try {
   fs.writeFileSync(path.join(temp, settings['version-file']), `${version}\n`);
   fs.writeFileSync(path.join(temp, manifest), JSON.stringify({'.': version.toString()}));
   for (const extra of settings['extra-files']) {
-    assert.equal(extra.type, 'toml');
-    const updater = new GenericToml(extra.jsonpath, version);
+    assert(['toml', 'generic'].includes(extra.type));
+    const updater = extra.type === 'toml'
+      ? new GenericToml(extra.jsonpath, version)
+      : new Generic({version});
     const original = fs.readFileSync(path.join(root, extra.path), 'utf8');
-    fs.writeFileSync(path.join(temp, extra.path), updater.updateContent(original));
+    const destination = path.join(temp, extra.path);
+    fs.mkdirSync(path.dirname(destination), {recursive: true});
+    fs.writeFileSync(destination, updater.updateContent(original));
   }
   const oldLock = toml.parse(fs.readFileSync(path.join(root, 'Cargo.lock'), 'utf8'));
   const newLock = toml.parse(fs.readFileSync(path.join(temp, 'Cargo.lock'), 'utf8'));
