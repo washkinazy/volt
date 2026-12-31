@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/washkinazy/volt/compare/v1.3.0...v1.3.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* fetch locked test dependencies before RPM checks ([#18](https://github.com/washkinazy/volt/issues/18)) ([eedcfb5](https://github.com/washkinazy/volt/commit/eedcfb542ca542ba00ef7396bfddbe28dacdeb98))
+
 ## [1.3.0](https://github.com/washkinazy/volt/compare/v1.2.0...v1.3.0) (2026-12-31)
 
 
