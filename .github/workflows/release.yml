@@ -33,6 +33,9 @@ jobs:
   release:
     needs: classify
     if: needs.classify.outputs.markdown != 'true'
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
     runs-on: ubuntu-latest
     steps:
       - name: Check release credentials
@@ -40,6 +43,7 @@ jobs:
           RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
         run: test -n "$RELEASE_TOKEN"
       - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        id: release
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           config-file: release-please-config.json
@@ -53,3 +57,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_REPO_OWNER_ID: ${{ github.event.repository.owner.id }}
         run: python3 scripts/auto-merge-release.py
+  copr:
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    uses: ./.github/workflows/copr.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    secrets:
+      COPR_CONFIG: ${{ secrets.COPR_CONFIG }}

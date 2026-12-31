@@ -2,6 +2,7 @@
 """Select full builds conservatively, excluding documentation and CI-only changes."""
 
 import json
+import re
 import subprocess
 import sys
 import tomllib
@@ -22,6 +23,8 @@ def normalized(path, text):
             if "source" not in package:
                 package.pop("version")
         return data
+    if path == "packaging/volt.spec":
+        return re.sub(r"^Version:.*$", "Version:", text, flags=re.MULTILINE)
     if path == ".release-please-manifest.json":
         data = json.loads(text)
         data.pop(".")
@@ -56,6 +59,7 @@ def release_only(base, head):
         "CHANGELOG.md",
         "Cargo.toml",
         "Cargo.lock",
+        "packaging/volt.spec",
         ".release-please-manifest.json",
     }
     if not paths or not set(paths) <= allowed:
