@@ -1,363 +1,196 @@
 use std::{
+    cell::RefCell,
     io,
+    os::fd::AsRawFd,
     path::Path,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, anyhow};
-use calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic};
-use calloop_wayland_source::WaylandSource;
-use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState, FrameCallbackData, Region},
-    delegate_dispatch2, delegate_registry,
-    output::{OutputHandler, OutputState},
-    registry::{ProvidesRegistryState, RegistryState},
-    registry_handlers,
-    shell::{
-        WaylandSurface,
-        wlr_layer::{
-            Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
-            LayerSurfaceConfigure,
-        },
-    },
-    shm::{Shm, ShmHandler, slot::SlotPool},
-};
-use wayland_client::{
-    Connection, QueueHandle,
-    globals::registry_queue_init,
-    protocol::{wl_output, wl_shm, wl_surface},
-};
+use anyhow::{Context, Result, ensure};
+use gtk::{cairo, gdk, glib, prelude::*};
+use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
-use crate::{
-    Indicator,
-    config::Appearance,
-    leds::Watcher,
-    panel::{self, HEIGHT, Panel, WIDTH},
-    session::Claim,
-};
+use crate::{Indicator, config::Appearance, leds::Watcher, panel, session::Claim};
 
 const BOTTOM_MARGIN: i32 = 64;
 const SHOW_FOR: Duration = Duration::from_millis(1300);
 const SAMPLE_EVERY: Duration = Duration::from_millis(100);
 const DISCOVER_EVERY: Duration = Duration::from_secs(2);
 
-struct Surface {
-    layer: LayerSurface,
-    requested_height: u32,
-    size: Option<(u32, u32)>,
-    scale: i32,
-    frame_pending: bool,
-}
-
 struct Overlay {
-    registry: RegistryState,
-    outputs: OutputState,
-    compositor: CompositorState,
-    shell: LayerShell,
-    shm: Shm,
-    pool: SlotPool,
-    panel: Panel,
-    surface: Option<Surface>,
-    indicator: Option<Indicator>,
-    expires: Instant,
-    dirty: bool,
+    appearance: Appearance,
+    window: Option<(gtk::Window, i32)>,
+    dismissal: Option<glib::SourceId>,
 }
 
 pub fn run(claim: Claim) -> Result<()> {
-    let conn = claim.connect()?;
-    let (globals, queue) = registry_queue_init(&conn).context("read Wayland globals")?;
-    let handle = queue.handle();
-    let shm = Shm::bind(&globals, &handle).context("bind Wayland shared memory")?;
-    let mut overlay = Overlay {
-        registry: RegistryState::new(&globals),
-        outputs: OutputState::new(&globals, &handle),
-        compositor: CompositorState::bind(&globals, &handle)
-            .context("bind the Wayland compositor")?,
-        shell: LayerShell::bind(&globals, &handle).context("bind Wayland layer shell")?,
-        pool: SlotPool::new((WIDTH * HEIGHT * 4) as usize, &shm)
-            .context("allocate the Volt buffer pool")?,
-        shm,
-        panel: Panel::new(Appearance::load()),
-        surface: None,
-        indicator: None,
-        expires: Instant::now(),
-        dirty: false,
-    };
-    let mut event_loop: EventLoop<Overlay> =
-        EventLoop::try_new().context("start the Volt event loop")?;
-    WaylandSource::new(conn, queue)
-        .insert(event_loop.handle())
-        .map_err(|err| anyhow!("listen for Wayland events. {err}"))?;
+    gdk::set_allowed_backends("wayland");
+    gtk::init().map_err(|error| anyhow::anyhow!("open the Wayland display. {error}"))?;
+    let display = gdk::Display::default().context("open the Wayland display")?;
+    ensure!(
+        gtk4_layer_shell::is_supported(),
+        "the Wayland display does not support layer shell"
+    );
+    ensure!(
+        display.supports_input_shapes(),
+        "the Wayland display does not support click-through surfaces"
+    );
+
+    // Claim::listen rechecks the named display socket after GTK connects.
     let server = claim.listen()?;
+    let appearance = Appearance::load();
+    panel::install_style(&display, &appearance);
+    let overlay = Rc::new(RefCell::new(Overlay {
+        appearance,
+        window: None,
+        dismissal: None,
+    }));
+    let event_loop = glib::MainLoop::new(None, false);
+    let error = Rc::new(RefCell::new(None));
+
     let socket = server
         .socket
         .try_clone()
         .context("duplicate the Volt listener")?;
-    let handle_for_ipc = handle.clone();
-    event_loop
-        .handle()
-        .insert_source(
-            Generic::new(socket, Interest::READ, Mode::Level),
-            move |_, socket, state| {
-                let mut bytes = [0; 3];
-                let mut latest = None;
-                for _ in 0..64 {
-                    match socket.recv(&mut bytes) {
-                        Ok(length) => latest = Indicator::decode(&bytes[..length]).or(latest),
-                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
-                        Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                        Err(error) => return Err(error),
+    let ipc = glib::unix_fd_add_local(socket.as_raw_fd(), glib::IOCondition::IN, {
+        let overlay = overlay.clone();
+        let event_loop = event_loop.clone();
+        let error = error.clone();
+        move |_, _| {
+            let mut bytes = [0; 3];
+            let mut latest = None;
+            for _ in 0..64 {
+                match socket.recv(&mut bytes) {
+                    Ok(length) => latest = Indicator::decode(&bytes[..length]).or(latest),
+                    Err(cause) if cause.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(cause) if cause.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(cause) => {
+                        *error.borrow_mut() = Some(cause);
+                        event_loop.quit();
+                        break;
                     }
                 }
-                if let Some(indicator) = latest {
-                    state.show(&handle_for_ipc, indicator);
-                }
-                Ok(PostAction::Continue)
-            },
-        )
-        .map_err(|err| anyhow!("listen for Volt updates. {err}"))?;
+            }
+            if let Some(indicator) = latest {
+                show(&overlay, indicator);
+            }
+            glib::ControlFlow::Continue
+        }
+    });
 
     let mut watcher = Watcher::default();
-    let mut next_discovery = Instant::now();
-    let mut next_sample = next_discovery;
-    loop {
-        let now = Instant::now();
-        if now >= next_discovery {
-            watcher.discover(Path::new("/sys/class/leds"));
-            next_discovery = now + DISCOVER_EVERY;
-        }
-        if now >= next_sample {
+    let leds = Path::new("/sys/class/leds");
+    watcher.discover(leds);
+    let mut next_discovery = Instant::now() + DISCOVER_EVERY;
+    let led_timer = glib::timeout_add_local(SAMPLE_EVERY, {
+        let overlay = overlay.clone();
+        move || {
+            let now = Instant::now();
+            if now >= next_discovery {
+                watcher.discover(leds);
+                next_discovery = now + DISCOVER_EVERY;
+            }
             if let Some(indicator) = watcher.sample() {
-                overlay.show(&handle, indicator);
+                show(&overlay, indicator);
             }
-            next_sample = now + SAMPLE_EVERY;
+            glib::ControlFlow::Continue
         }
-        if overlay.indicator.is_some() && now >= overlay.expires {
-            overlay.surface = None;
-            overlay.indicator = None;
-        }
-        overlay.draw(&handle)?;
-        let deadline = if overlay.indicator.is_some() {
-            next_sample.min(overlay.expires)
-        } else {
-            next_sample
-        };
-        if let Err(error) = event_loop.dispatch(
-            deadline.saturating_duration_since(Instant::now()),
-            &mut overlay,
-        ) {
-            let error = anyhow::Error::new(error);
-            let disconnected = error.chain().any(|cause| {
-                cause.downcast_ref::<io::Error>().is_some_and(|error| {
-                    matches!(
-                        error.kind(),
-                        io::ErrorKind::BrokenPipe
-                            | io::ErrorKind::ConnectionReset
-                            | io::ErrorKind::UnexpectedEof
-                    )
-                })
-            });
-            if disconnected {
-                return Ok(());
-            }
-            return Err(error).context("dispatch Volt events");
-        }
+    });
+    let display_closed = display.connect_closed({
+        let event_loop = event_loop.clone();
+        move |_, _| event_loop.quit()
+    });
+    let terminate = [
+        glib::unix_signal_add_local(libc::SIGTERM, quit(&event_loop)),
+        glib::unix_signal_add_local(libc::SIGINT, quit(&event_loop)),
+    ];
+    event_loop.run();
+    for source in [ipc, led_timer].into_iter().chain(terminate) {
+        source.remove();
     }
+    display.disconnect(display_closed);
+    let mut state = overlay.borrow_mut();
+    if let Some(dismissal) = state.dismissal.take() {
+        dismissal.remove();
+    }
+    state.hide();
+    if let Some(error) = error.take() {
+        return Err(error).context("receive a Volt update");
+    }
+    Ok(())
+}
+
+fn quit(event_loop: &glib::MainLoop) -> impl FnMut() -> glib::ControlFlow + use<> {
+    let event_loop = event_loop.clone();
+    move || {
+        event_loop.quit();
+        glib::ControlFlow::Continue
+    }
+}
+
+fn show(overlay: &Rc<RefCell<Overlay>>, indicator: Indicator) {
+    let mut state = overlay.borrow_mut();
+    state.show(indicator);
+    if let Some(dismissal) = state.dismissal.take() {
+        dismissal.remove();
+    }
+    let overlay = Rc::downgrade(overlay);
+    state.dismissal = Some(glib::timeout_add_local_once(SHOW_FOR, move || {
+        if let Some(overlay) = overlay.upgrade() {
+            let mut state = overlay.borrow_mut();
+            state.dismissal = None;
+            state.hide();
+        }
+    }));
 }
 
 impl Overlay {
-    fn show(&mut self, handle: &QueueHandle<Self>, indicator: Indicator) {
-        self.indicator = Some(indicator);
-        self.expires = Instant::now() + SHOW_FOR;
-        self.dirty = true;
-        let requested_height = panel::height(indicator);
-        if self
-            .surface
+    fn show(&mut self, indicator: Indicator) {
+        let height = panel::height(indicator);
+        if !self
+            .window
             .as_ref()
-            .is_some_and(|surface| surface.requested_height == requested_height)
+            .is_some_and(|(window, current_height)| {
+                *current_height == height && window.is_visible()
+            })
         {
-            return;
+            self.hide();
+            let window = gtk::Window::builder()
+                .default_width(panel::WIDTH)
+                .default_height(height)
+                .decorated(false)
+                .resizable(false)
+                .focusable(false)
+                .build();
+            window.add_css_class("volt-osd");
+            window.init_layer_shell();
+            window.set_namespace(Some("volt"));
+            window.set_layer(Layer::Overlay);
+            window.set_anchor(Edge::Bottom, true);
+            window.set_margin(Edge::Bottom, BOTTOM_MARGIN);
+            window.set_exclusive_zone(-1);
+            window.set_keyboard_mode(KeyboardMode::None);
+            window.set_respect_close(true);
+            window.connect_realize(|window| {
+                if let Some(surface) = window.surface() {
+                    surface.set_input_region(&cairo::Region::create());
+                }
+            });
+            self.window = Some((window, height));
         }
-        self.surface = None;
-        let region = match Region::new(&self.compositor) {
-            Ok(region) => region,
-            Err(error) => {
-                eprintln!("volt: create a click-through region. {error}");
-                return;
-            }
-        };
-        let surface = self.compositor.create_surface(handle);
-        surface.set_input_region(Some(region.wl_region()));
-        let layer =
-            self.shell
-                .create_layer_surface(handle, surface, Layer::Overlay, Some("volt"), None);
-        layer.set_size(WIDTH, requested_height);
-        layer.set_anchor(Anchor::BOTTOM);
-        layer.set_margin(0, 0, BOTTOM_MARGIN, 0);
-        layer.set_exclusive_zone(-1);
-        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-        layer.commit();
-        self.surface = Some(Surface {
-            layer,
-            requested_height,
-            size: None,
-            scale: 1,
-            frame_pending: false,
-        });
-    }
-
-    fn draw(&mut self, handle: &QueueHandle<Self>) -> Result<()> {
-        let (Some(surface), Some(indicator)) = (&mut self.surface, self.indicator) else {
-            return Ok(());
-        };
-        let Some((width, height)) = surface.size else {
-            return Ok(());
-        };
-        if !self.dirty || surface.frame_pending {
-            return Ok(());
-        }
-        let canvas = self
-            .panel
-            .draw(width, height, surface.scale as u32, indicator)?;
-        let (buffer, pixels) = self
-            .pool
-            .create_buffer(
-                canvas.width() as i32,
-                canvas.height() as i32,
-                canvas.width() as i32 * 4,
-                wl_shm::Format::Argb8888,
-            )
-            .context("allocate a Volt buffer")?;
-        for (target, source) in pixels
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(canvas.data().as_chunks::<4>().0)
-        {
-            target.copy_from_slice(
-                &u32::from_be_bytes([source[3], source[0], source[1], source[2]]).to_ne_bytes(),
-            );
-        }
-
-        let wl = surface.layer.wl_surface();
-        wl.set_buffer_scale(surface.scale);
-        buffer.attach_to(wl).context("attach the Volt panel")?;
-        wl.damage_buffer(0, 0, i32::MAX, i32::MAX);
-        wl.frame(handle, FrameCallbackData(wl.clone()));
-        wl.commit();
-        surface.frame_pending = true;
-        self.dirty = false;
-        Ok(())
-    }
-}
-
-impl LayerShellHandler for Overlay {
-    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        if self
-            .surface
-            .as_ref()
-            .is_some_and(|surface| &surface.layer == layer)
-        {
-            self.surface = None;
+        if let Some((window, _)) = &self.window {
+            window.set_child(Some(&panel::build(
+                indicator,
+                self.appearance.font.as_deref(),
+            )));
+            window.set_visible(true);
         }
     }
 
-    fn configure(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        layer: &LayerSurface,
-        configure: LayerSurfaceConfigure,
-        _: u32,
-    ) {
-        if let Some(surface) = &mut self.surface
-            && &surface.layer == layer
-        {
-            let (width, height) = configure.new_size;
-            surface.size = Some((
-                if width == 0 { WIDTH } else { width.min(WIDTH) },
-                if height == 0 {
-                    surface.requested_height
-                } else {
-                    height.min(surface.requested_height)
-                },
-            ));
-            self.dirty = true;
+    fn hide(&mut self) {
+        if let Some((window, _)) = self.window.take() {
+            window.destroy();
         }
     }
 }
-
-impl CompositorHandler for Overlay {
-    fn scale_factor_changed(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        wl: &wl_surface::WlSurface,
-        factor: i32,
-    ) {
-        if let Some(surface) = &mut self.surface
-            && surface.layer.wl_surface() == wl
-        {
-            surface.scale = factor.clamp(1, 8);
-            self.dirty = true;
-        }
-    }
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, wl: &wl_surface::WlSurface, _: u32) {
-        if let Some(surface) = &mut self.surface
-            && surface.layer.wl_surface() == wl
-        {
-            surface.frame_pending = false;
-        }
-    }
-    fn transform_changed(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: wl_output::Transform,
-    ) {
-    }
-    fn surface_enter(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: &wl_output::WlOutput,
-    ) {
-    }
-    fn surface_leave(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: &wl_output::WlOutput,
-    ) {
-    }
-}
-
-impl ShmHandler for Overlay {
-    fn shm_state(&mut self) -> &mut Shm {
-        &mut self.shm
-    }
-}
-
-impl ProvidesRegistryState for Overlay {
-    fn registry(&mut self) -> &mut RegistryState {
-        &mut self.registry
-    }
-
-    registry_handlers![OutputState];
-}
-
-impl OutputHandler for Overlay {
-    fn output_state(&mut self) -> &mut OutputState {
-        &mut self.outputs
-    }
-
-    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-}
-
-delegate_dispatch2!(Overlay);
-delegate_registry!(Overlay);

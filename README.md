@@ -6,7 +6,8 @@ place and disappears when the controls stop changing.
 
 ## Local installation
 
-Build and install with Rust 1.89 or newer and Just.
+Build and install with Rust 1.89 or newer and Just. On Fedora, building
+requires `gtk4-devel` and `gtk4-layer-shell-devel`.
 
 ```sh
 just install
@@ -22,10 +23,11 @@ the same directory. Volt uses `$XDG_CONFIG_HOME/volt` when
 `XDG_CONFIG_HOME` is an absolute path. Reinstalling and uninstalling preserve
 your settings.
 
-The config lists the Nord Dark defaults under `[colors]` and `[panel]`.
-Set colors using six-digit hex values. The panel's `corner_radius` is in
-logical pixels and accepts values from 0 to 42. Set `font` to an installed
-font family or leave it blank for the system sans-serif font.
+Volt follows the session’s GTK 4 theme and font by default. The example
+config includes optional Nord Dark values under comments for `[colors]`
+and `[panel]`. Set colors using six-digit hex values. The panel's
+`corner_radius` is in logical pixels and accepts values from 0 to 42.
+Set `font` to an installed font family or leave it blank for the GTK font.
 
 Set `theme` to a TOML file to use its colors and radius in place of the
 inline settings. Paths can be absolute, start with `~/`, or be relative
@@ -61,7 +63,7 @@ the compositor hides the overlay.
 
 ## System dependencies
 
-- Wayland with layer shell and an installed sans-serif font.
+- Wayland with layer shell, GTK 4, and `gtk4-layer-shell` 1.3 or newer.
 - WirePlumber's `wpctl` for default audio output and microphone. Volume changes
   in 5 percentage point steps and is capped at 100%. Raising or lowering the
   volume unmutes the output first if it is muted.

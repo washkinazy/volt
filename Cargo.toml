@@ -7,16 +7,12 @@ description = "Wayland on-screen display for media controls and keyboard locks"
 
 [dependencies]
 anyhow = "1"
-calloop = "0.14"
-calloop-wayland-source = "0.4"
-cosmic-text = "0.19"
+gtk = { package = "gtk4", version = "0.10" }
+gtk4-layer-shell = { version = "0.7", features = ["v1_3"] }
 libc = "0.2"
 rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
-smithay-client-toolkit = { version = "0.21", default-features = false }
-tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 toml = "1"
-wayland-client = "0.31"
 
 [dev-dependencies]
 tempfile = "3"
