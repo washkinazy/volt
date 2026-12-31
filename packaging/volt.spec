@@ -28,7 +28,9 @@ Volt displays Wayland notifications for volume, brightness, and keyboard locks.
 %autosetup
 
 %build
-cargo build --workspace --release --locked
+# Fetch development dependencies before the offline package tests.
+cargo fetch --locked
+cargo build --workspace --release --locked --offline
 
 %check
 cargo test --workspace --release --locked --offline
