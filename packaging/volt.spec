@@ -2,7 +2,7 @@
 
 Name:           volt
 # x-release-please-start-version
-Version:        1.2.0
+Version:        1.3.0
 # x-release-please-end
 Release:        1%{?dist}
 Summary:        Wayland on-screen display for media controls and keyboard locks
