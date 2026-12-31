@@ -111,8 +111,14 @@ pub fn build(indicator: Indicator, font: Option<&str>) -> gtk::Box {
         }
         Content::Status { text, icon, active } => {
             row.set_halign(gtk::Align::Center);
-            let icon = gtk::Image::from_icon_name(icon);
-            icon.set_pixel_size(24);
+            let icon = match icon {
+                StatusIcon::Keyboard => keyboard_icon().upcast::<gtk::Widget>(),
+                StatusIcon::Symbolic(name) => {
+                    let image = gtk::Image::from_icon_name(name);
+                    image.set_pixel_size(24);
+                    image.upcast()
+                }
+            };
             let status = label_widget(text, "volt-status", font);
             if active {
                 icon.add_css_class("volt-active-icon");
@@ -126,6 +132,35 @@ pub fn build(indicator: Indicator, font: Option<&str>) -> gtk::Box {
     }
     content.append(&row);
     card
+}
+
+fn keyboard_icon() -> gtk::DrawingArea {
+    let icon = gtk::DrawingArea::builder()
+        .content_width(24)
+        .content_height(24)
+        .valign(gtk::Align::Center)
+        .build();
+    icon.set_draw_func(|widget, cr, _, _| {
+        let color = widget.style_context().color();
+        cr.set_source_rgba(
+            f64::from(color.red()),
+            f64::from(color.green()),
+            f64::from(color.blue()),
+            f64::from(color.alpha()),
+        );
+        cr.rectangle(2.0, 5.0, 20.0, 14.0);
+        cr.set_line_width(2.0);
+        cr.set_line_join(gtk::cairo::LineJoin::Round);
+        let _ = cr.stroke();
+        for y in [8.0, 11.0] {
+            for x in [5.0, 9.0, 13.0, 17.0] {
+                cr.rectangle(x, y, 2.0, 2.0);
+            }
+        }
+        cr.rectangle(7.0, 14.0, 10.0, 2.0);
+        let _ = cr.fill();
+    });
+    icon
 }
 
 fn label_widget(text: &str, style: &str, font: Option<&str>) -> gtk::Label {
@@ -146,9 +181,14 @@ enum Content {
     },
     Status {
         text: &'static str,
-        icon: &'static str,
+        icon: StatusIcon,
         active: bool,
     },
+}
+
+enum StatusIcon {
+    Keyboard,
+    Symbolic(&'static str),
 }
 
 impl From<Indicator> for Content {
@@ -157,13 +197,15 @@ impl From<Indicator> for Content {
             label,
             level: value,
         };
-        let status = |text, icon, active| Self::Status { text, icon, active };
-        let keyboard = |on, enabled, disabled| {
-            status(
-                if on { enabled } else { disabled },
-                "input-keyboard-symbolic",
-                on,
-            )
+        let status = |text, name, active| Self::Status {
+            text,
+            icon: StatusIcon::Symbolic(name),
+            active,
+        };
+        let keyboard = |on, enabled, disabled| Self::Status {
+            text: if on { enabled } else { disabled },
+            icon: StatusIcon::Keyboard,
+            active: on,
         };
 
         match indicator {
