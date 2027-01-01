@@ -35,7 +35,8 @@ Critical notifications default to two seconds even when an app requests
 another timeout.
 
 Click the Waynotice bell in Rail to open the last 50 notifications, grouped
-by app. History lasts for the current daemon session. Choose **Show again**
+by app. Click outside the panel or press Escape to close it. History lasts for
+the current daemon session. Choose **Show again**
 to redisplay an entry. The bell menu and history panel both control
 **Do not disturb**. DND hides current and incoming app popups, including
 critical ones, and leaves their history available. App popups received during
