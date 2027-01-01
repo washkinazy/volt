@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/washkinazy/waynotice/compare/v0.3.2...v0.3.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* dismiss notification history on outside clicks ([#34](https://github.com/washkinazy/waynotice/issues/34)) ([c7faf08](https://github.com/washkinazy/waynotice/commit/c7faf08b1d28c3467610265f79245f59e0c5d7d2))
+
 ## [0.3.2](https://github.com/washkinazy/waynotice/compare/v0.3.1...v0.3.2) (2027-01-01)
 
 
