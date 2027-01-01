@@ -11,7 +11,13 @@ use anyhow::{Context, Result, ensure};
 use gtk::{cairo, gdk, glib, prelude::*};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
-use crate::{Indicator, config::Appearance, leds::Watcher, notifications, panel, session::Claim};
+use crate::{
+    Indicator,
+    config::Appearance,
+    leds::Watcher,
+    notifications, panel,
+    session::{self, Claim},
+};
 
 const BOTTOM_MARGIN: i32 = 64;
 const SHOW_FOR: Duration = Duration::from_millis(1300);
@@ -42,6 +48,9 @@ pub fn run(claim: Claim, enable_notifications: bool) -> Result<()> {
     let _notifications = enable_notifications
         .then(notifications::Service::start)
         .transpose()?;
+    if enable_notifications {
+        session::notify_ready()?;
+    }
     let appearance = Appearance::load();
     panel::install_style(&display, &appearance);
     let overlay = Rc::new(RefCell::new(Overlay {
