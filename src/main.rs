@@ -60,9 +60,9 @@ fn run() -> Result<()> {
 fn media_command(option: &str, value: &str, mode: DaemonMode) -> Result<()> {
     let action = Action::parse(option, value)?;
     let session = Session::current()?;
-    let _guard = session.lock_controls(action.backend())?;
+    let guard = session.lock_controls(action.backend())?;
     let indicator = action.apply()?;
-    if let Err(error) = session.publish(indicator, mode) {
+    if let Err(error) = session.publish(indicator, mode, guard) {
         eprintln!("waynotice: setting changed but the OSD is unavailable. {error:#}");
     }
     Ok(())

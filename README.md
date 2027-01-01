@@ -25,7 +25,8 @@ spawn-at-startup "systemctl" "--user" "start" "waynotice.service"
 ```
 
 To return to Mako, stop `waynotice.service`, start `wm-mako.service`, and restore
-Mako and the standalone OSD startup entries.
+Mako and the standalone OSD startup entries. Remove `--notifications` from
+your media key commands.
 
 Up to four popups appear at the top right of the focused display. Left-click
 a popup to run its default action, or right-click to dismiss it. Notifications
@@ -73,8 +74,9 @@ Media keys update the overlay in place, and it disappears when the controls
 stop changing. In notification mode, prefix media commands with
 `--notifications` as shown below. If the daemon is still starting or is down,
 the key requests `waynotice.service` and waits for the OSD on the current
-Wayland display. A volume or brightness change still takes effect if the
-service cannot start.
+Wayland display. The service uses the display imported into your systemd user
+session. A volume or brightness change still takes effect if the service cannot
+start.
 
 For a standalone OSD alongside another notification daemon, start
 `waynotice daemon` at login to see keyboard lock changes. Omit the

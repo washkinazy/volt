@@ -44,11 +44,13 @@ pub fn run(claim: Claim, mode: DaemonMode) -> Result<()> {
     );
 
     // Advertise the managed OSD socket only after acquiring the notification bus name.
-    let _notifications = (mode == DaemonMode::Notifications)
-        .then(notifications::Service::start)
-        .transpose()?;
-    // Claim::listen rechecks the named display socket after GTK connects.
-    let server = claim.listen(mode)?;
+    // Keep the display claim until the bus name has been released on shutdown.
+    let (server, _notifications) = {
+        let notifications = (mode == DaemonMode::Notifications)
+            .then(notifications::Service::start)
+            .transpose()?;
+        (claim.listen(mode)?, notifications)
+    };
     let appearance = Appearance::load();
     panel::install_style(&display, &appearance);
     let overlay = Rc::new(RefCell::new(Overlay {

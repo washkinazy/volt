@@ -153,7 +153,12 @@ impl Session {
         }
     }
 
-    pub fn publish(&self, indicator: Indicator, mode: DaemonMode) -> Result<()> {
+    pub fn publish(
+        &self,
+        indicator: Indicator,
+        mode: DaemonMode,
+        control_lock: File,
+    ) -> Result<()> {
         let notifier = UnixDatagram::unbound()?;
         notifier.set_write_timeout(Some(Duration::from_millis(500)))?;
         let path = mode.socket_path(&self.base);
@@ -187,6 +192,9 @@ impl Session {
                     .context("start the Waynotice OSD daemon")?,
             ),
             DaemonMode::Notifications => {
+                // The media change completed. Later key presses can apply their changes
+                // while systemd starts the notification daemon.
+                drop(control_lock);
                 controls::command(
                     "systemctl",
                     &["--user", "--no-block", "start", "waynotice.service"],
