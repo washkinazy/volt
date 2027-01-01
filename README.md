@@ -102,7 +102,9 @@ Waynotice reads your existing `volt/config.toml` and resolves its relative theme
 paths from that directory until you create `waynotice/config.toml` in the same
 configuration root. If you move the configuration, move any relative theme
 files with it. If `theme` points to an old installed example with an absolute
-path, update it to the Waynotice example before removing Volt.
+path, update it to the Waynotice example before removing Volt. Once you have
+switched over, run `just uninstall` from your previous Volt checkout to remove
+its local binary and examples.
 
 To remove a local install, remove any Waynotice startup line and key bindings
 you added to Niri, then stop the running daemon or log out. Run `just uninstall`
