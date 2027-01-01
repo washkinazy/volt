@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/washkinazy/waynotice/compare/v0.3.1...v0.3.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* bundle tray bells and dismiss unfocused history ([#32](https://github.com/washkinazy/waynotice/issues/32)) ([17011fb](https://github.com/washkinazy/waynotice/commit/17011fb588e81f8852380e369db84248b960943d))
+
 ## [0.3.1](https://github.com/washkinazy/waynotice/compare/v0.3.0...v0.3.1) (2027-01-01)
 
 
