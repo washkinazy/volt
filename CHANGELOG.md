@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.5](https://github.com/washkinazy/waynotice/compare/v0.3.4...v0.3.5) (2027-01-01)
+
+
+### Bug Fixes
+
+* start notifications from media keys and open history actions ([#38](https://github.com/washkinazy/waynotice/issues/38)) ([dc60399](https://github.com/washkinazy/waynotice/commit/dc60399fb61a13409c708290e13bffec05ecfb36))
+
 ## [0.3.4](https://github.com/washkinazy/waynotice/compare/v0.3.3...v0.3.4) (2027-01-01)
 
 
