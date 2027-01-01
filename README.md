@@ -39,7 +39,9 @@ Left-click the Waynotice bell in Rail to open or close history. It shows the
 last 50 notifications, grouped by app. Use **Clear** at the bottom to empty
 the history. The panel stays open when the pointer moves away. Click outside
 the panel or press Escape to dismiss it. The outside click is used for dismissal.
-History lasts for the current daemon session.
+History lasts for the current daemon session. Choose an entry to open its
+default action while it is active or launch its installed application when
+Waynotice can identify it.
 
 Right-click the bell to toggle **Do not disturb**. The history panel also has
 a DND switch. DND hides current and incoming app popups, including
