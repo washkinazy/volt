@@ -779,7 +779,7 @@ checksum = "0d4a1f349e2ec5ca1ec3dcaa1baae4dac542a45b9d7ea1778f88ab1ed96e48c9"
 
 [[package]]
 name = "waynotice"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "gtk4",

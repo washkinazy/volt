@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.4](https://github.com/washkinazy/waynotice/compare/v0.3.3...v0.3.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* simplify notification tray controls ([#36](https://github.com/washkinazy/waynotice/issues/36)) ([a30f883](https://github.com/washkinazy/waynotice/commit/a30f8830df76253e232bbee4f84ecdab12686016))
+
 ## [0.3.3](https://github.com/washkinazy/waynotice/compare/v0.3.2...v0.3.3) (2027-01-01)
 
 
