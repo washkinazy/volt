@@ -8,7 +8,7 @@ use std::{
     os::linux::net::SocketAddrExt,
     os::unix::{
         ffi::OsStrExt,
-        fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+        fs::{FileExt, FileTypeExt, MetadataExt, OpenOptionsExt},
         net::{SocketAddr, UnixDatagram},
         process::CommandExt,
     },
@@ -106,6 +106,7 @@ impl Session {
 
     fn open_lock(&self, name: &str) -> Result<File> {
         let lock = OpenOptions::new()
+            .read(true)
             .write(true)
             .create(true)
             .truncate(false)
@@ -178,6 +179,7 @@ impl Session {
                 Err(error) => Err(error).context("send the OSD update"),
             }
         };
+        let generation = record_media_change(&control_lock)?;
         if send()? {
             return Ok(());
         }
@@ -194,7 +196,9 @@ impl Session {
             DaemonMode::Notifications => {
                 // The media change completed. Later key presses can apply their changes
                 // while systemd starts the notification daemon.
-                drop(control_lock);
+                control_lock
+                    .unlock()
+                    .context("release the media control lock before starting Waynotice")?;
                 controls::command(
                     "systemctl",
                     &["--user", "--no-block", "start", "waynotice.service"],
@@ -205,9 +209,27 @@ impl Session {
         };
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline {
-            if send()? {
-                return Ok(());
+            match mode {
+                DaemonMode::Standalone if send()? => return Ok(()),
+                DaemonMode::Standalone => {}
+                DaemonMode::Notifications => match control_lock.try_lock() {
+                    Ok(()) => {
+                        // Send while holding the lock so another key cannot change the
+                        // backend between the generation check and the OSD update.
+                        if media_generation(&control_lock)? != generation || send()? {
+                            return Ok(());
+                        }
+                        control_lock.unlock().context(
+                            "release the media control lock while waiting for Waynotice",
+                        )?;
+                    }
+                    Err(TryLockError::WouldBlock) => {}
+                    Err(TryLockError::Error(error)) => {
+                        return Err(error).context("check for a newer Waynotice media change");
+                    }
+                },
             }
+
             if let Some(child) = &mut child
                 && let Some(status) = child.try_wait()?
             {
@@ -226,6 +248,23 @@ impl Session {
                 )
             }
         }
+    }
+}
+
+fn record_media_change(lock: &File) -> Result<u64> {
+    let generation = media_generation(lock)?.wrapping_add(1);
+    lock.write_all_at(&generation.to_le_bytes(), 0)
+        .context("record the latest Waynotice media change")?;
+    Ok(generation)
+}
+
+fn media_generation(lock: &File) -> Result<u64> {
+    let mut bytes = [0; 8];
+    match lock.read_exact_at(&mut bytes, 0) {
+        Ok(()) => Ok(u64::from_le_bytes(bytes)),
+        // Older builds left the lock file empty.
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(0),
+        Err(error) => Err(error).context("read the Waynotice media generation"),
     }
 }
 
@@ -350,6 +389,35 @@ mod tests {
         let count = abstract_listener.recv(&mut payload)?;
         assert_eq!(&payload[..count], b"READY=1");
         assert!(send_readiness(OsStr::new("relative/path")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn media_generation_changes_across_lock_holders() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("speaker-lock");
+        let open = || {
+            OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(&path)
+        };
+        let first = open()?;
+        first.lock()?;
+        assert_eq!(media_generation(&first)?, 0);
+        let earlier = record_media_change(&first)?;
+        first.unlock()?;
+
+        let second = open()?;
+        second.lock()?;
+        let latest = record_media_change(&second)?;
+        assert_ne!(earlier, latest);
+        second.unlock()?;
+
+        first.lock()?;
+        assert_eq!(media_generation(&first)?, latest);
         Ok(())
     }
 
