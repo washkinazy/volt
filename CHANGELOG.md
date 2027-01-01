@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/washkinazy/waynotice/compare/v0.3.0...v0.3.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* let the Waynotice user unit load alongside Mako ([#30](https://github.com/washkinazy/waynotice/issues/30)) ([514db20](https://github.com/washkinazy/waynotice/commit/514db209d4313edae8b8f9191d5de17e5b477801))
+
 ## [0.3.0](https://github.com/washkinazy/waynotice/compare/v0.2.0...v0.3.0) (2027-01-01)
 
 
