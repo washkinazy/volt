@@ -1,4 +1,4 @@
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::{collections::HashMap, rc::Rc};
 
 use gtk::{
     gdk,
@@ -24,7 +24,7 @@ const SPACING: i32 = 8;
 pub(super) enum Event {
     Invoke { id: u32, action: String },
     Dismiss(u32),
-    Restore(u32),
+    ClearHistory,
     SetDnd(bool),
     CloseHistory,
 }
@@ -89,7 +89,7 @@ impl Ui {
         let history = self
             .history
             .get_or_insert_with(|| History::new(&self.on_event, dnd));
-        history.update(entries, dnd, &self.on_event);
+        history.update(entries, dnd);
         if let Some(popup) = &self.popup {
             popup.set_visible(false);
         }
@@ -99,9 +99,7 @@ impl Ui {
     }
 
     pub(super) fn hide_history(&mut self) {
-        if let Some(history) = self.history.take() {
-            history.window.destroy();
-        }
+        self.history.take();
     }
 
     pub(super) fn history_visible(&self) -> bool {
@@ -111,9 +109,7 @@ impl Ui {
 
 impl Drop for Ui {
     fn drop(&mut self) {
-        if let Some(history) = self.history.take() {
-            history.window.destroy();
-        }
+        self.history.take();
         if let Some(window) = self.popup.take() {
             window.destroy();
         }
@@ -122,7 +118,9 @@ impl Drop for Ui {
 
 struct History {
     window: gtk::Window,
+    catchers: Vec<gtk::Window>,
     list: gtk::Box,
+    clear: gtk::Button,
     switch: gtk::Switch,
     switch_handler: glib::SignalHandlerId,
     groups: HashMap<String, gtk::Expander>,
@@ -130,6 +128,7 @@ struct History {
 
 impl History {
     fn new(on_event: &EventHandler, dnd: bool) -> Self {
+        let catchers = history_catchers(on_event);
         let window = layer_window(
             "waynotice-history",
             "Notification history",
@@ -141,17 +140,6 @@ impl History {
             move |_| {
                 on_event(Event::CloseHistory);
                 glib::Propagation::Stop
-            }
-        });
-
-        window.connect_is_active_notify({
-            let on_event = on_event.clone();
-            let was_active = Cell::new(false);
-            move |window| {
-                let active = window.is_active();
-                if was_active.replace(active) && !active && window.is_visible() {
-                    on_event(Event::CloseHistory);
-                }
             }
         });
 
@@ -202,22 +190,30 @@ impl History {
         let scroll = bounded_scroll(HISTORY_HEIGHT);
         scroll.set_child(Some(&list));
         content.append(&scroll);
+
+        let clear = gtk::Button::with_label("Clear");
+        clear.set_halign(gtk::Align::End);
+        clear.set_tooltip_text(Some("Clear notification history"));
+        clear.set_sensitive(false);
+        clear.connect_clicked({
+            let on_event = on_event.clone();
+            move |_| on_event(Event::ClearHistory)
+        });
+        content.append(&clear);
+
         window.set_child(Some(&content));
         Self {
             window,
+            catchers,
             list,
+            clear,
             switch,
             switch_handler,
             groups: HashMap::new(),
         }
     }
 
-    fn update<'a>(
-        &mut self,
-        entries: impl IntoIterator<Item = &'a Entry>,
-        dnd: bool,
-        on_event: &EventHandler,
-    ) {
+    fn update<'a>(&mut self, entries: impl IntoIterator<Item = &'a Entry>, dnd: bool) {
         self.switch.block_signal(&self.switch_handler);
         self.switch.set_active(dnd);
         self.switch.unblock_signal(&self.switch_handler);
@@ -229,7 +225,7 @@ impl History {
         let mut grouped_rows = HashMap::new();
         for entry in entries {
             let Some(key) = entry.group.as_deref() else {
-                self.list.append(&history_card(entry, dnd, on_event, true));
+                self.list.append(&history_card(entry, true));
                 continue;
             };
             let rows = grouped_rows.entry(key).or_insert_with(|| {
@@ -245,14 +241,75 @@ impl History {
                 self.groups.insert(key.to_owned(), group);
                 rows
             });
-            rows.append(&history_card(entry, dnd, on_event, false));
+            rows.append(&history_card(entry, false));
         }
-        if self.list.first_child().is_none() {
+        let is_empty = self.list.first_child().is_none();
+        self.clear.set_sensitive(!is_empty);
+        if is_empty {
             let empty = text_label("No notifications", 1);
             empty.add_css_class("dim-label");
             self.list.append(&empty);
         }
     }
+}
+
+impl Drop for History {
+    fn drop(&mut self) {
+        self.window.destroy();
+        for catcher in &self.catchers {
+            catcher.destroy();
+        }
+    }
+}
+
+fn history_catchers(on_event: &EventHandler) -> Vec<gtk::Window> {
+    let Some(display) = gdk::Display::default() else {
+        return Vec::new();
+    };
+    let monitors = display.monitors();
+    let transparent = gtk::CssProvider::new();
+    transparent.load_from_data(
+        ".waynotice-outside { background: transparent; box-shadow: none; border: none; }",
+    );
+
+    // A transparent texture supplies a buffer even when CSS draws no background.
+    let pixel = glib::Bytes::from_static(&[0, 0, 0, 0]);
+    let texture = gdk::MemoryTexture::new(1, 1, gdk::MemoryFormat::R8g8b8a8, &pixel, 4);
+
+    // Map these first so the history window appears above them on the same layer.
+    (0..monitors.n_items())
+        .filter_map(|index| monitors.item(index).and_downcast::<gdk::Monitor>())
+        .map(|monitor| {
+            let catcher = gtk::Window::builder()
+                .decorated(false)
+                .focusable(false)
+                .build();
+            catcher.add_css_class("waynotice-outside");
+            catcher.set_child(Some(&gtk::Picture::for_paintable(&texture)));
+            catcher
+                .style_context()
+                .add_provider(&transparent, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+
+            catcher.init_layer_shell();
+            catcher.set_namespace(Some("waynotice-history-outside"));
+            catcher.set_layer(Layer::Top);
+            catcher.set_monitor(Some(&monitor));
+            catcher.set_exclusive_zone(0);
+            catcher.set_keyboard_mode(KeyboardMode::None);
+            catcher.set_respect_close(true);
+            for edge in [Edge::Top, Edge::Right, Edge::Bottom, Edge::Left] {
+                catcher.set_anchor(edge, true);
+            }
+
+            // Closing on release consumes the whole outside click on this surface.
+            let click = gtk::GestureClick::builder().button(0).build();
+            let on_event = on_event.clone();
+            click.connect_released(move |_, _, _, _| on_event(Event::CloseHistory));
+            catcher.add_controller(click);
+            catcher.set_visible(true);
+            catcher
+        })
+        .collect()
 }
 
 fn layer_window(namespace: &str, title: &str, mode: KeyboardMode) -> gtk::Window {
@@ -344,24 +401,10 @@ fn popup_card(entry: &Entry, on_event: &EventHandler) -> gtk::Frame {
     card
 }
 
-fn history_card(
-    entry: &Entry,
-    dnd: bool,
-    on_event: &EventHandler,
-    show_application: bool,
-) -> gtk::Frame {
-    let content = card_content(entry, show_application);
-    let restore = gtk::Button::with_label("Show again");
-    restore.set_halign(gtk::Align::Start);
-    restore.set_sensitive(!dnd);
-    if dnd {
-        restore.set_tooltip_text(Some("Turn off Do not disturb to show this notification"));
-    }
-    let on_event = on_event.clone();
-    let id = entry.id;
-    restore.connect_clicked(move |_| on_event(Event::Restore(id)));
-    content.append(&restore);
-    gtk::Frame::builder().child(&content).build()
+fn history_card(entry: &Entry, show_application: bool) -> gtk::Frame {
+    gtk::Frame::builder()
+        .child(&card_content(entry, show_application))
+        .build()
 }
 
 fn card_content(entry: &Entry, show_application: bool) -> gtk::Box {
