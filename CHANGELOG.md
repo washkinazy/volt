@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/washkinazy/waynotice/compare/v0.2.0...v0.3.0) (2027-01-01)
+
+
+### Features
+
+* add GTK desktop notifications and Rail history ([#28](https://github.com/washkinazy/waynotice/issues/28)) ([14ac61a](https://github.com/washkinazy/waynotice/commit/14ac61a609d7657de30d1f99c224dff6915426d3))
+
 ## [0.2.0](https://github.com/washkinazy/waynotice/compare/v0.1.2...v0.2.0) (2027-01-01)
 
 
