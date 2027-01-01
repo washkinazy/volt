@@ -86,7 +86,7 @@ impl Action {
             ("--keyboard-brightness", value) => {
                 Ok(Self::KeyboardBrightness(Direction::parse(value)?))
             }
-            _ => bail!("unknown command {option:?} {value:?}. See volt --help"),
+            _ => bail!("unknown command {option:?} {value:?}. See waynotice --help"),
         }
     }
 
@@ -115,7 +115,7 @@ impl Action {
                     && let Err(error) = command("wpctl", &["set-mute", SINK, "1"])
                 {
                     eprintln!(
-                        "volt: could not restore speaker mute after the volume change failed. {error:#}"
+                        "waynotice: could not restore speaker mute after the volume change failed. {error:#}"
                     );
                 }
                 adjustment?;

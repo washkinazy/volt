@@ -20,17 +20,17 @@ pub fn install_style(display: &gdk::Display, appearance: &Appearance) {
     let provider = gtk::CssProvider::new();
     let mut css = String::from(
         r"
-        window.volt-osd { background: transparent; }
-        .volt-osd .volt-card {
+        window.waynotice-osd { background: transparent; }
+        .waynotice-osd .waynotice-card {
             background-color: @theme_bg_color;
             border: 1px solid alpha(@theme_fg_color, 0.25);
             border-radius: 4px;
         }
-        .volt-osd .volt-caption { font-size: 0.85em; }
-        .volt-osd .volt-status { font-size: 1.15em; font-weight: 600; }
-        .volt-osd .volt-muted { opacity: 0.78; }
-        .volt-osd progressbar > trough,
-        .volt-osd progressbar > trough > progress {
+        .waynotice-osd .waynotice-caption { font-size: 0.85em; }
+        .waynotice-osd .waynotice-status { font-size: 1.15em; font-weight: 600; }
+        .waynotice-osd .waynotice-muted { opacity: 0.78; }
+        .waynotice-osd progressbar > trough,
+        .waynotice-osd progressbar > trough > progress {
             min-height: 4px;
         }
         ",
@@ -44,19 +44,19 @@ pub fn install_style(display: &gdk::Display, appearance: &Appearance) {
         };
         css.push_str(&format!(
             r"
-            .volt-osd .volt-card {{
+            .waynotice-osd .waynotice-card {{
                 background-color: {};
                 border-color: {};
                 border-radius: {}px;
                 color: {};
             }}
-            .volt-osd .volt-muted {{ color: {}; opacity: 1; }}
-            .volt-osd .volt-active-icon {{ color: {}; }}
-            .volt-osd progressbar > trough {{
+            .waynotice-osd .waynotice-muted {{ color: {}; opacity: 1; }}
+            .waynotice-osd .waynotice-active-icon {{ color: {}; }}
+            .waynotice-osd progressbar > trough {{
                 background-color: {};
                 background-image: none;
             }}
-            .volt-osd progressbar > trough > progress {{
+            .waynotice-osd progressbar > trough > progress {{
                 background-color: {};
                 background-image: none;
             }}
@@ -81,7 +81,7 @@ pub fn install_style(display: &gdk::Display, appearance: &Appearance) {
 
 pub fn build(indicator: Indicator, font: Option<&str>) -> gtk::Box {
     let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    card.add_css_class("volt-card");
+    card.add_css_class("waynotice-card");
     card.set_size_request(WIDTH, height(indicator));
     let content = gtk::Box::new(gtk::Orientation::Vertical, 5);
     content.set_valign(gtk::Align::Center);
@@ -94,12 +94,12 @@ pub fn build(indicator: Indicator, font: Option<&str>) -> gtk::Box {
     match Content::from(indicator) {
         Content::Level { label, level } => {
             if let Some(label) = label {
-                let caption = label_widget(label, "volt-caption", font);
-                caption.add_css_class("volt-muted");
+                let caption = label_widget(label, "waynotice-caption", font);
+                caption.add_css_class("waynotice-muted");
                 caption.set_halign(gtk::Align::Start);
                 content.append(&caption);
             }
-            let value = label_widget(&format!("{level}%"), "volt-status", font);
+            let value = label_widget(&format!("{level}%"), "waynotice-status", font);
             value.set_xalign(0.0);
             value.set_size_request(if label.is_some() { 84 } else { 60 }, -1);
             row.append(&value);
@@ -119,12 +119,12 @@ pub fn build(indicator: Indicator, font: Option<&str>) -> gtk::Box {
                     image.upcast()
                 }
             };
-            let status = label_widget(text, "volt-status", font);
+            let status = label_widget(text, "waynotice-status", font);
             if active {
-                icon.add_css_class("volt-active-icon");
+                icon.add_css_class("waynotice-active-icon");
             } else {
-                icon.add_css_class("volt-muted");
-                status.add_css_class("volt-muted");
+                icon.add_css_class("waynotice-muted");
+                status.add_css_class("waynotice-muted");
             }
             row.append(&icon);
             row.append(&status);

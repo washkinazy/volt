@@ -54,7 +54,8 @@ jobs:
           config=$(mktemp)
           trap 'rm -f "$config"' EXIT
           printf '%s\n' "$COPR_CONFIG" > "$config"
+          package=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["name"])')
           copr-cli --config "$config" buildscm washkinazy/vShell \
-            --clone-url https://github.com/washkinazy/volt.git \
+            --clone-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
             --type git --commit "$RELEASE_TAG" \
-            --subdir packaging --spec volt.spec --method rpkg --enable-net on --nowait
+            --subdir packaging --spec "$package.spec" --method rpkg --enable-net on --nowait

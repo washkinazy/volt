@@ -30,11 +30,11 @@ impl Session {
         let uid = getuid();
         ensure!(
             uid == geteuid() && !uid.is_root(),
-            "run Volt as the logged-in user"
+            "run Waynotice as the logged-in user"
         );
         ensure!(
             env::var_os("WAYLAND_SOCKET").is_none(),
-            "Volt requires a named Wayland socket (WAYLAND_DISPLAY)"
+            "Waynotice requires a named Wayland socket (WAYLAND_DISPLAY)"
         );
         let runtime = PathBuf::from(
             env::var_os("XDG_RUNTIME_DIR")
@@ -46,7 +46,7 @@ impl Session {
                 && metadata.is_dir()
                 && metadata.uid() == uid.as_raw()
                 && metadata.mode() & 0o077 == 0,
-            "Volt needs a private XDG_RUNTIME_DIR owned by the current user"
+            "Waynotice needs a private XDG_RUNTIME_DIR owned by the current user"
         );
         let name = env::var_os("WAYLAND_DISPLAY").unwrap_or_else(|| "wayland-0".into());
         let path = runtime.join(name);
@@ -57,7 +57,7 @@ impl Session {
         let mut hash = DefaultHasher::new();
         display.identity.hash(&mut hash);
         Ok(Self {
-            base: runtime.join(format!("volt-{:016x}", hash.finish())),
+            base: runtime.join(format!("waynotice-{:016x}", hash.finish())),
             display,
         })
     }
@@ -70,11 +70,11 @@ impl Session {
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
             .open(self.base.with_extension(name))
-            .with_context(|| format!("open the Volt {name} file"))?;
+            .with_context(|| format!("open the Waynotice {name} file"))?;
         let metadata = lock.metadata()?;
         ensure!(
             metadata.is_file() && metadata.uid() == getuid().as_raw(),
-            "the Volt {name} lock must be a user-owned regular file"
+            "the Waynotice {name} lock must be a user-owned regular file"
         );
         Ok(lock)
     }
@@ -88,9 +88,11 @@ impl Session {
                 Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
                     thread::sleep(Duration::from_millis(10));
                 }
-                Err(TryLockError::WouldBlock) => bail!("the Volt {backend} control is still busy"),
+                Err(TryLockError::WouldBlock) => {
+                    bail!("the Waynotice {backend} control is still busy")
+                }
                 Err(TryLockError::Error(error)) => {
-                    return Err(error).context("serialize Volt media commands");
+                    return Err(error).context("serialize Waynotice media commands");
                 }
             }
         }
@@ -105,7 +107,7 @@ impl Session {
                 display: self.display.clone(),
             })),
             Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(error)) => Err(error).context("lock the Volt daemon"),
+            Err(TryLockError::Error(error)) => Err(error).context("lock the Waynotice daemon"),
         }
     }
 
@@ -138,18 +140,18 @@ impl Session {
             .stdout(Stdio::null())
             .process_group(0)
             .spawn()
-            .context("start the Volt daemon")?;
+            .context("start the Waynotice daemon")?;
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline {
             if send()? {
                 return Ok(());
             }
             if let Some(status) = child.try_wait()? {
-                ensure!(status.success(), "Volt daemon exited with {status}");
+                ensure!(status.success(), "Waynotice daemon exited with {status}");
             }
             thread::sleep(Duration::from_millis(25));
         }
-        bail!("the Volt daemon did not become ready")
+        bail!("the Waynotice daemon did not become ready")
     }
 }
 
@@ -163,7 +165,7 @@ impl DisplaySocket {
     fn verify(&self) -> Result<()> {
         ensure!(
             socket_identity(&self.path)? == self.identity,
-            "the Wayland display socket changed while Volt was starting"
+            "the Wayland display socket changed while Waynotice was starting"
         );
         Ok(())
     }
@@ -190,7 +192,7 @@ impl Claim {
     pub fn listen(self) -> Result<Server> {
         self.display.verify()?;
         remove_socket(&self.path)?;
-        let socket = UnixDatagram::bind(&self.path).context("bind the Volt daemon socket")?;
+        let socket = UnixDatagram::bind(&self.path).context("bind the Waynotice daemon socket")?;
         let server = Server {
             _lock: self.lock,
             socket,
@@ -218,12 +220,12 @@ fn remove_socket(path: &Path) -> Result<()> {
         Ok(metadata) => {
             ensure!(
                 metadata.file_type().is_socket(),
-                "the Volt socket path is already in use"
+                "the Waynotice socket path is already in use"
             );
-            fs::remove_file(path).context("remove the old Volt socket")
+            fs::remove_file(path).context("remove the old Waynotice socket")
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error).context("inspect the old Volt socket"),
+        Err(error) => Err(error).context("inspect the old Waynotice socket"),
     }
 }
 

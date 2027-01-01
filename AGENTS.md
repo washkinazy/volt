@@ -1,6 +1,6 @@
-# Working on Volt
+# Working on Waynotice
 
-Volt is a Rust on-screen display for Wayland media controls and keyboard locks.
+Waynotice is a Rust on-screen display for Wayland media controls and keyboard locks.
 Target Fedora and standalone Niri first. Read [README.md](README.md) for usage,
 command behavior, and local setup.
 
@@ -13,7 +13,7 @@ command behavior, and local setup.
 ## README pattern
 
 - Start with one sentence that names the app's job and the desktop integration
-  users need to know. Describe how Volt follows the GTK theme when documenting
+  users need to know. Describe how Waynotice follows the GTK theme when documenting
   appearance.
 - Put day-to-day usage first. Explain session startup, keyboard bindings, and
   saved settings in the order users encounter them. Document paths and runtime

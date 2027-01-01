@@ -1,14 +1,14 @@
 %global debug_package %{nil}
 
-Name:           volt
+Name:           waynotice
 # x-release-please-start-version
 Version:        1.3.2
 # x-release-please-end
 Release:        1%{?dist}
 Summary:        Wayland on-screen display for media controls and keyboard locks
 License:        MIT
-URL:            https://github.com/washkinazy/volt
-Source0:        https://github.com/washkinazy/volt/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
+URL:            https://github.com/washkinazy/waynotice
+Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
 
 BuildRequires:  rust >= 1.89
 BuildRequires:  cargo
@@ -22,7 +22,7 @@ Requires:       /usr/bin/timeout
 Suggests:       ddcutil
 
 %description
-Volt displays Wayland notifications for volume, brightness, and keyboard locks.
+Waynotice displays Wayland notifications for volume, brightness, and keyboard locks.
 
 %prep
 %autosetup

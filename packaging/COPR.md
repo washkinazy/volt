@@ -1,7 +1,7 @@
 # Releases and COPR
 
 Release Please updates `VERSION`, Cargo metadata, the release manifest, and
-`packaging/volt.spec`. The release workflow submits new `vX.Y.Z` tags to COPR
+`packaging/waynotice.spec`. The release workflow submits new `vX.Y.Z` tags to COPR
 when `COPR_PUBLISH_ENABLED` is set to `true`. COPR builds tagged sources using
 rpkg with network access to fetch locked crates.
 
@@ -15,5 +15,5 @@ build and package tests. Generated version-only PRs still validate release
 metadata. Markdown-only changes use the fast check and skip release automation.
 
 With publishing enabled, run **Actions → Build COPR release** from main and
-enter an existing release tag that includes this packaging. Check the COPR
-build for completion and published artifacts.
+enter a Waynotice release tag. Check the COPR build for completion and
+published artifacts.

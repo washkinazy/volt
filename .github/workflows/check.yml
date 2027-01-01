@@ -119,36 +119,37 @@ jobs:
           export XDG_DATA_HOME="$install_home/user data"
           examples="$XDG_DATA_HOME/$package/examples"
           config="$XDG_CONFIG_HOME/$package"
+          legacy_config="$XDG_CONFIG_HOME/volt"
           just install
           test "$("$HOME/.local/bin/$package" --version)" = "$package $(cat VERSION)"
           cmp config.example.toml "$examples/config.example.toml"
           cmp themes/nord.toml "$examples/themes/nord.toml"
           test ! -e "$config"
 
-          # A customized legacy config can still reference the seeded theme.
-          install -Dm644 themes/nord.toml "$config/themes/nord.toml"
           printf 'theme = "themes/nord.toml"\n' > "$install_home/custom.toml"
-          cp "$install_home/custom.toml" "$config/config.toml"
+          for config_dir in "$config" "$legacy_config"; do
+            install -Dm644 "$install_home/custom.toml" "$config_dir/config.toml"
+            install -Dm644 themes/nord.toml "$config_dir/themes/nord.toml"
+          done
+          just uninstall
           just uninstall
           test ! -e "$HOME/.local/bin/$package"
           test ! -e "$XDG_DATA_HOME/$package"
-          cmp "$install_home/custom.toml" "$config/config.toml"
-          cmp themes/nord.toml "$config/themes/nord.toml"
-
-          # Removing the last user setting lets uninstall clear an orphaned seed.
-          rm "$config/config.toml"
-          just uninstall
-          test ! -e "$config"
+          for config_dir in "$config" "$legacy_config"; do
+            cmp "$install_home/custom.toml" "$config_dir/config.toml"
+            cmp themes/nord.toml "$config_dir/themes/nord.toml"
+          done
       - name: Check package version
         run: python3 scripts/check-version.py
       - name: Build and test RPM with a fresh Cargo cache
         run: |
+          package=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["name"])')
           version=$(cat VERSION)
           topdir="$RUNNER_TEMP/rpmbuild"
           mkdir -p "$topdir/SOURCES"
-          git -c safe.directory="$GITHUB_WORKSPACE" archive --format=tar.gz --prefix="volt-$version/" HEAD > "$topdir/SOURCES/volt-$version.tar.gz"
+          git -c safe.directory="$GITHUB_WORKSPACE" archive --format=tar.gz --prefix="$package-$version/" HEAD > "$topdir/SOURCES/$package-$version.tar.gz"
           cargo_home=$(mktemp -d "$RUNNER_TEMP/rpm-cargo.XXXXXX")
-          CARGO_HOME="$cargo_home" rpmbuild -ba --define "_topdir $topdir" packaging/volt.spec
+          CARGO_HOME="$cargo_home" rpmbuild -ba --define "_topdir $topdir" "packaging/$package.spec"
   release-config:
     needs: classify
     if: needs.classify.outputs.markdown != 'true'

@@ -68,7 +68,7 @@ class SelectionTests(unittest.TestCase):
             "src/main.rs",
             "Cargo.lock",
             "Cargo.toml",
-            "packaging/volt.spec",
+            "packaging/waynotice.spec",
             "scripts/install.sh",
             "scripts/smoke.py",
             "justfile",
@@ -95,7 +95,7 @@ class SelectionTests(unittest.TestCase):
         )
 
     def test_spec_version_is_the_only_rpm_release_change(self):
-        path = "packaging/volt.spec"
+        path = "packaging/waynotice.spec"
         before = "Version: 0.2.0\nRequires: foo\n"
         self.assertEqual(
             selection.normalized(path, before),
