@@ -110,7 +110,7 @@ to remove the executable and bundled examples. Your configuration is kept.
 
 ## Fedora RPM
 
-Waynotice includes a Fedora RPM spec and builds it in CI. COPR publishing is paused.
+CI builds and tests the RPM on Fedora 45 and Rawhide. COPR publishing is paused.
 Use the local installation above to install from this checkout.
 
 The RPM installs `/usr/bin/waynotice` and puts the example settings and Nord theme
