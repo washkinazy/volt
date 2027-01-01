@@ -2,7 +2,7 @@
 
 Name:           waynotice
 # x-release-please-start-version
-Version:        2.0.0
+Version:        0.2.0
 # x-release-please-end
 Release:        1%{?dist}
 Summary:        Wayland on-screen display for media controls and keyboard locks

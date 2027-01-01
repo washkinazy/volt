@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/washkinazy/waynotice/compare/v2.0.0...v0.2.0) (2027-01-01)
+
+
+### Bug Fixes
+
+* return Waynotice to the pre-1.0 release line ([#25](https://github.com/washkinazy/waynotice/issues/25)) ([fce0e97](https://github.com/washkinazy/waynotice/commit/fce0e97ebf1e1d265bcdfcbe19e6de8e55b675c2))
+
 ## [2.0.0](https://github.com/washkinazy/waynotice/compare/v1.3.2...v2.0.0) (2027-01-01)
 
 
