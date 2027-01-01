@@ -11,7 +11,7 @@ use anyhow::{Context, Result, ensure};
 use gtk::{cairo, gdk, glib, prelude::*};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
-use crate::{Indicator, config::Appearance, leds::Watcher, panel, session::Claim};
+use crate::{Indicator, config::Appearance, leds::Watcher, notifications, panel, session::Claim};
 
 const BOTTOM_MARGIN: i32 = 64;
 const SHOW_FOR: Duration = Duration::from_millis(1300);
@@ -24,7 +24,7 @@ struct Overlay {
     dismissal: Option<glib::SourceId>,
 }
 
-pub fn run(claim: Claim) -> Result<()> {
+pub fn run(claim: Claim, enable_notifications: bool) -> Result<()> {
     gdk::set_allowed_backends("wayland");
     gtk::init().map_err(|error| anyhow::anyhow!("open the Wayland display. {error}"))?;
     let display = gdk::Display::default().context("open the Wayland display")?;
@@ -39,6 +39,9 @@ pub fn run(claim: Claim) -> Result<()> {
 
     // Claim::listen rechecks the named display socket after GTK connects.
     let server = claim.listen()?;
+    let _notifications = enable_notifications
+        .then(notifications::Service::start)
+        .transpose()?;
     let appearance = Appearance::load();
     panel::install_style(&display, &appearance);
     let overlay = Rc::new(RefCell::new(Overlay {
