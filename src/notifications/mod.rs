@@ -86,7 +86,11 @@ impl Service {
             &service.connection,
             move || {
                 if let Some(state) = history_state.upgrade() {
-                    show_history(&mut state.borrow_mut());
+                    if state.borrow().ui.history_visible() {
+                        handle_ui(&state, ui::Event::CloseHistory);
+                    } else {
+                        show_history(&mut state.borrow_mut());
+                    }
                 }
             },
             move || {
