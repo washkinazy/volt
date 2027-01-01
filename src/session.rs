@@ -304,41 +304,48 @@ pub struct Claim {
 impl Claim {
     pub fn listen(self, mode: DaemonMode) -> Result<Server> {
         self.display.verify()?;
-        let mut listeners = vec![Listener::bind(
-            DaemonMode::Standalone.socket_path(&self.base),
-        )?];
+        let mut listener = Listener::bind(DaemonMode::Standalone.socket_path(&self.base))?;
         if mode == DaemonMode::Notifications {
-            listeners.push(Listener::bind(mode.socket_path(&self.base))?);
+            let path = mode.socket_path(&self.base);
+            remove_socket(&path)?;
+            // Both names deliver to one queue and preserve the order of mixed media commands.
+            fs::hard_link(&listener.path, &path).context("publish the notification-mode socket")?;
+            listener.managed_path = Some(path);
         }
         Ok(Server {
-            listeners,
+            listener,
             _lock: self.lock,
         })
     }
 }
 
 pub struct Server {
-    // Drop the socket files before releasing the display lock.
-    listeners: Vec<Listener>,
+    // Drop both filesystem names before releasing the display lock.
+    listener: Listener,
     _lock: File,
 }
 
 impl Server {
-    pub fn sockets(&self) -> impl Iterator<Item = &UnixDatagram> {
-        self.listeners.iter().map(|listener| &listener.socket)
+    pub fn socket(&self) -> &UnixDatagram {
+        &self.listener.socket
     }
 }
 
 struct Listener {
     socket: UnixDatagram,
     path: PathBuf,
+    managed_path: Option<PathBuf>,
 }
 
 impl Listener {
     fn bind(path: PathBuf) -> Result<Self> {
         remove_socket(&path)?;
         let socket = UnixDatagram::bind(&path).context("bind the Waynotice daemon socket")?;
-        let listener = Self { socket, path };
+        let listener = Self {
+            socket,
+            path,
+            managed_path: None,
+        };
         listener.socket.set_nonblocking(true)?;
         Ok(listener)
     }
@@ -346,6 +353,9 @@ impl Listener {
 
 impl Drop for Listener {
     fn drop(&mut self) {
+        if let Some(path) = &self.managed_path {
+            let _ = remove_socket(path);
+        }
         let _ = remove_socket(&self.path);
     }
 }
@@ -441,7 +451,6 @@ mod tests {
             .claim()?
             .context("claim standalone session")?
             .listen(DaemonMode::Standalone)?;
-        assert_eq!(standalone.sockets().count(), 1);
         assert_eq!(
             notifier.send_to(b"test", &managed_path).unwrap_err().kind(),
             io::ErrorKind::NotFound
@@ -467,17 +476,30 @@ mod tests {
             .listen(DaemonMode::Notifications)?;
         notifier.send_to(b"old", &shared_path)?;
         notifier.send_to(b"new", &managed_path)?;
+        notifier.send_to(b"end", &shared_path)?;
         let mut buffer = [0; 3];
-        {
-            let mut sockets = combined.sockets();
-            assert_eq!(sockets.next().unwrap().recv(&mut buffer)?, 3);
-            assert_eq!(&buffer, b"old");
-            assert_eq!(sockets.next().unwrap().recv(&mut buffer)?, 3);
-            assert_eq!(&buffer, b"new");
+        for expected in [b"old", b"new", b"end"] {
+            assert_eq!(combined.socket().recv(&mut buffer)?, 3);
+            assert_eq!(&buffer, expected);
         }
+
+        let stale_path = directory.path().join("stale.sock");
+        fs::hard_link(&managed_path, &stale_path)?;
         drop(combined);
         assert!(!shared_path.exists());
         assert!(!managed_path.exists());
+        fs::rename(&stale_path, &managed_path)?;
+        let _standalone = session
+            .claim()?
+            .context("claim standalone session")?
+            .listen(DaemonMode::Standalone)?;
+        assert_eq!(
+            notifier
+                .send_to(b"stale", &managed_path)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::ConnectionRefused
+        );
         Ok(())
     }
 

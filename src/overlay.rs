@@ -1,7 +1,7 @@
 use std::{
     cell::RefCell,
     io,
-    os::{fd::AsRawFd, unix::net::UnixDatagram},
+    os::fd::AsRawFd,
     path::Path,
     rc::Rc,
     time::{Duration, Instant},
@@ -61,41 +61,35 @@ pub fn run(claim: Claim, mode: DaemonMode) -> Result<()> {
     let event_loop = glib::MainLoop::new(None, false);
     let error = Rc::new(RefCell::new(None));
 
-    let sockets = server
-        .sockets()
-        .map(UnixDatagram::try_clone)
-        .collect::<io::Result<Vec<_>>>()
-        .context("duplicate the Waynotice listeners")?;
-    let ipc = sockets
-        .into_iter()
-        .map(|socket| {
-            glib::unix_fd_add_local(socket.as_raw_fd(), glib::IOCondition::IN, {
-                let overlay = overlay.clone();
-                let event_loop = event_loop.clone();
-                let error = error.clone();
-                move |_, _| {
-                    let mut bytes = [0; 3];
-                    let mut latest = None;
-                    for _ in 0..64 {
-                        match socket.recv(&mut bytes) {
-                            Ok(length) => latest = Indicator::decode(&bytes[..length]).or(latest),
-                            Err(cause) if cause.kind() == io::ErrorKind::WouldBlock => break,
-                            Err(cause) if cause.kind() == io::ErrorKind::Interrupted => continue,
-                            Err(cause) => {
-                                *error.borrow_mut() = Some(cause);
-                                event_loop.quit();
-                                break;
-                            }
-                        }
+    let socket = server
+        .socket()
+        .try_clone()
+        .context("duplicate the Waynotice listener")?;
+    let ipc = glib::unix_fd_add_local(socket.as_raw_fd(), glib::IOCondition::IN, {
+        let overlay = overlay.clone();
+        let event_loop = event_loop.clone();
+        let error = error.clone();
+        move |_, _| {
+            let mut bytes = [0; 3];
+            let mut latest = None;
+            for _ in 0..64 {
+                match socket.recv(&mut bytes) {
+                    Ok(length) => latest = Indicator::decode(&bytes[..length]).or(latest),
+                    Err(cause) if cause.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(cause) if cause.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(cause) => {
+                        *error.borrow_mut() = Some(cause);
+                        event_loop.quit();
+                        break;
                     }
-                    if let Some(indicator) = latest {
-                        show(&overlay, indicator);
-                    }
-                    glib::ControlFlow::Continue
                 }
-            })
-        })
-        .collect::<Vec<_>>();
+            }
+            if let Some(indicator) = latest {
+                show(&overlay, indicator);
+            }
+            glib::ControlFlow::Continue
+        }
+    });
 
     let mut watcher = Watcher::default();
     let leds = Path::new("/sys/class/leds");
@@ -131,7 +125,7 @@ pub fn run(claim: Claim, mode: DaemonMode) -> Result<()> {
     if ready.is_ok() {
         event_loop.run();
     }
-    for source in ipc.into_iter().chain([led_timer]).chain(terminate) {
+    for source in [ipc, led_timer].into_iter().chain(terminate) {
         source.remove();
     }
     display.disconnect(display_closed);
