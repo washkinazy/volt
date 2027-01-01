@@ -1,46 +1,18 @@
 # Volt
 
-Volt is a Wayland on-screen display for volume, speaker mute, microphone mute,
-brightness, and keyboard locks. It uses a click-through overlay that updates in
-place and disappears when the controls stop changing.
+Volt is a click-through Wayland on-screen display for volume, mute, brightness,
+and keyboard locks.
 
-## Local installation
+## Use Volt in Niri
 
-Build and install with Rust 1.89 or newer and Just. On Fedora, building
-requires `gtk4-devel` and `gtk4-layer-shell-devel`.
+Run `volt daemon` in your Wayland session or start it at login so Volt can
+show Caps Lock, Num Lock, and Scroll Lock changes. Media commands start the
+daemon on demand. The overlay updates as you press the keys and disappears
+when the controls stop changing. Run `volt --help` to see all commands.
 
-```sh
-just install
-```
-
-Run `just uninstall` to remove the local binary. Stop any running `volt daemon`
-before uninstalling or restarting with a new build.
-
-## Appearance
-
-`just install` seeds `~/.config/volt/config.toml` and `themes/nord.toml` in
-the same directory. Volt uses `$XDG_CONFIG_HOME/volt` when
-`XDG_CONFIG_HOME` is an absolute path. Reinstalling and uninstalling preserve
-your settings.
-
-Volt follows the session’s GTK 4 theme and font by default. The example
-config includes optional Nord Dark values under comments for `[colors]`
-and `[panel]`. Set colors using six-digit hex values. The panel's
-`corner_radius` is in logical pixels and accepts values from 0 to 42.
-Set `font` to an installed font family or leave it blank for the GTK font.
-
-Set `theme` to a TOML file to use its colors and radius in place of the
-inline settings. Paths can be absolute, start with `~/`, or be relative
-to `config.toml`. Leave `theme` empty to edit the inline values, or start
-from the bundled `themes/nord.toml`. The daemon reads the configuration at
-startup, so restart it after editing these settings.
-
-## Niri
-
-Add Volt at session startup to watch keyboard lock state. The media commands
-can also start Volt the first time they are used. Run Volt as the logged-in
-user. It uses the named compositor socket from `WAYLAND_DISPLAY` and keeps
-notifications in the user's private `XDG_RUNTIME_DIR`.
+Add the startup line to your Niri configuration and merge the media keys into
+your existing `binds` block. The example uses a locally installed binary. For
+the Fedora RPM, use `/usr/bin/volt` in these commands.
 
 ```kdl
 spawn-at-startup "~/.local/bin/volt" "daemon"
@@ -57,39 +29,83 @@ binds {
 }
 ```
 
-Merge the media entries into the existing `binds` block. Niri controls how the
-overlay appears during a locked session. Media changes can still succeed if
-the compositor hides the overlay.
+Raising or lowering the volume changes it by five percentage points, up to
+100%, and unmutes the output first if needed. The microphone key toggles the
+default input's mute state. Niri controls overlay visibility while locked.
+Media changes can still take effect when the overlay is hidden.
 
-## System dependencies
+Some keyboard layouts leave the Scroll Lock LED unchanged. If you use Scroll
+Lock as a toggle, add `scrolllock:mod3` to the comma-separated `options` in
+Niri's `input.keyboard.xkb` settings.
 
-- Wayland with layer shell, GTK 4, and `gtk4-layer-shell` 1.3 or newer.
-- WirePlumber's `wpctl` for default audio output and microphone. Volume changes
-  in 5 percentage point steps and is capped at 100%. Raising or lowering the
-  volume unmutes the output first if it is muted.
-- `brightnessctl` for built-in displays and keyboard backlights. On systems
-  without a built-in backlight, Volt uses `ddcutil` with the first DDC/CI display.
-  This requires a monitor that supports brightness control over DDC/CI and
-  user access to its I²C device.
-- GNU Coreutils `timeout` to bound the runtime of backend commands.
-- Caps Lock, Num Lock, and Scroll Lock each need a readable Linux input LED
-  brightness entry and a compositor that updates it. Volt samples these
-  entries every 100 ms and checks for newly attached keyboards every 2 seconds.
-  The daemon reads LED state directly as a normal user.
+## Appearance
 
-Some XKB layouts leave the Scroll Lock LED unchanged by default. If you use
-Scroll Lock as a toggle, add `scrolllock:mod3` to the comma-separated
-`options` in your Niri `input.keyboard.xkb` settings.
+Volt follows your session's GTK 4 theme and font by default. To customize it,
+copy the installed `config.example.toml` to
+`${XDG_CONFIG_HOME:-$HOME/.config}/volt/config.toml`. Volt uses the default
+directory when `XDG_CONFIG_HOME` is unset or relative.
+
+Set `font` to an installed font family or leave it blank to use the GTK font.
+Set `theme` to a TOML theme file, such as the bundled `themes/nord.toml` in
+the examples directory. Use an absolute path, a path starting with `~/`, or a
+path relative to `config.toml`. Leave `theme` empty to use inline settings
+from the `[colors]` and `[panel]` tables. Colors use six-digit hex values, and
+`corner_radius` accepts 0 to 42 logical pixels. Restart the daemon to apply
+changes.
+
+## Local development with Podman
+
+Install Just and Podman on the host. The Fedora 45 development image supplies
+Rust and the native libraries needed to build Volt.
+
+```sh
+just check
+just test
+just run
+```
+
+The recipes reuse image layers and keep Cargo downloads and build outputs in
+`target/podman/`. `just run` builds a debug executable in Podman and starts
+the daemon in your Wayland session. Stop any running daemon in that session
+before trying a new build. Pass Volt arguments after `just run`, for example
+`just run --help`.
+
+Running Volt requires GTK 4, `gtk4-layer-shell` 1.3 or newer, a Wayland
+compositor with layer shell, and a private `XDG_RUNTIME_DIR`. Use Fedora 45
+or a host with compatible runtime libraries. Install the backends for the
+controls you use.
+
+- WirePlumber's `wpctl` controls the default audio output and microphone.
+- `brightnessctl` controls built-in displays and keyboard backlights. On
+  systems without a built-in backlight, Volt uses `ddcutil` for the first
+  DDC/CI display. This requires a compatible monitor and access to its I²C
+  device.
+- GNU Coreutils `timeout` bounds the runtime of backend commands.
+- Keyboard lock indicators require readable Linux input LED entries and a
+  compositor that updates them.
+
+## Local installation
+
+```sh
+just install
+```
+
+The recipe builds a release executable in Podman and installs it to
+`~/.local/bin/volt`. The example settings and Nord theme are installed under
+`${XDG_DATA_HOME:-$HOME/.local/share}/volt/examples/`. Use an absolute path
+for `XDG_DATA_HOME` to override the default.
+
+To remove a local install, remove any Volt startup line and key bindings you
+added to Niri, then stop the running daemon or log out. Run `just uninstall`
+to remove the executable, bundled examples, and unmodified configuration
+files seeded by older local installs. Uninstall keeps customized settings and
+the legacy Nord theme if your configuration might refer to it.
 
 ## Fedora RPM
 
-```sh
-sudo dnf copr enable washkinazy/vShell
-sudo dnf install volt
-```
+Volt includes a Fedora RPM spec and builds it in CI. COPR publishing is paused.
+Use the local installation above to install from this checkout.
 
-The RPM installs `/usr/bin/volt`. Update a session command that points directly
-to a local build before switching it to the packaged executable.
-Example settings and the Nord theme are under `/usr/share/volt/`.
-
-See [release and COPR setup](packaging/COPR.md).
+The RPM installs `/usr/bin/volt` and puts the example settings and Nord theme
+under `/usr/share/volt/`. Remove an existing RPM install with
+`sudo dnf remove volt`. See [release and COPR setup](packaging/COPR.md).

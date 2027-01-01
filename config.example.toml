@@ -1,5 +1,5 @@
 # Leave empty to follow the session’s GTK theme when no inline colors are set.
-# Set "themes/nord.toml" or point to another TOML file to import a theme.
+# Point to the installed Nord theme or another TOML file to import a theme.
 theme = ""
 
 # Leave empty to use the system GTK font.

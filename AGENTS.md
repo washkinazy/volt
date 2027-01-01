@@ -1,14 +1,42 @@
 # Working on Volt
 
 Volt is a Rust on-screen display for Wayland media controls and keyboard locks.
-Target Fedora and standalone Niri first. Read [README.md](README.md) for the
-scope and command behavior. Follow Vigil's branch, review, and validation pattern.
+Target Fedora and standalone Niri first. Read [README.md](README.md) for usage,
+command behavior, and local setup.
 
 - Keep application code here and session startup and personal preferences in
   the dotfiles repository. Preserve unrelated work.
-- For the local prototype, use `just install` to install to `~/.local/bin/volt`.
-  Add Fedora RPM and COPR publishing when the suite is ready for packaging.
-- Do not select a license or claim compatibility with untested compositors.
+- Use `just install` for a local development build. Keep Fedora package
+  availability current in the README.
+- Claim compatibility only with tested compositors.
+
+## README pattern
+
+- Start with one sentence that names the app's job and the desktop integration
+  users need to know. Describe how Volt follows the GTK theme when documenting
+  appearance.
+- Put day-to-day usage first. Explain session startup, keyboard bindings, and
+  saved settings in the order users encounter them. Document paths and runtime
+  behavior when users need them to set up, customize, or remove the app.
+- Give local development, local installation, and the Fedora RPM separate
+  sections. List the host tools and commands for development and keep native
+  container build dependencies in the Containerfile. State the host runtime
+  requirements for running the result.
+- Show the COPR repository and install command when a package is published.
+  Link to the separate release setup guide. Keep development and installation
+  instructions in sync with the recipes when their commands or requirements change.
+
+## Local development
+
+- Use `just check` and `just test` for the local Podman build loop. The Fedora
+  image supplies native build dependencies. The recipes cache Cargo downloads
+  and build outputs in `target/podman/`.
+- Use `just run` to launch a debug build in a Wayland session and `just install`
+  to install a release build. The executable uses the host's GTK 4 and layer
+  shell libraries at runtime. Use an isolated compositor and synthetic controls
+  when exercising the OSD or media actions during validation.
+- Verify install and uninstall with a temporary `HOME`, `XDG_DATA_HOME`, and
+  `XDG_CONFIG_HOME` so the check leaves the active session and its settings alone.
 
 ## Branch and review workflow
 
@@ -38,14 +66,15 @@ can auto-merge after validation. Release Please owns version bumps.
   socket and instance to the Wayland session and serialize media commands.
 - Read only published lock LED state. Do not capture keystrokes or request
   broader input-device access.
-- Keep `Cargo.lock` and document native dependencies. Use typed argument lists
-  for subprocesses. Keep first-party Rust free of unsafe code unless an
-  integration needs a narrowly scoped, reviewed exception with documented
-  invariants.
+- Keep `Cargo.lock` and declare native build dependencies in the Containerfile.
+  Use typed argument lists for subprocesses. Keep first-party Rust free of
+  unsafe code unless an integration needs a narrowly scoped, reviewed exception
+  with documented invariants.
 
 ## Validation
 
-Run the checks appropriate to the change once the Rust project exists:
+Run the checks appropriate to the change in a Fedora environment with the native
+build dependencies available. Fetch locked dependencies before the offline checks.
 
 ```sh
 cargo fmt --all -- --check
@@ -57,7 +86,7 @@ cargo doc --workspace --no-deps --locked --offline
 
 - Report missing tools, unavailable dependencies, and blocked checks. Run
   `cargo audit --deny unsound --deny yanked` after dependency updates. Keep
-  RustSec auditing in CI when the hosted workflow is added.
+  RustSec auditing in CI.
 - Use fixtures to check backend parsing, input LED transitions, and IPC.
   Smoke-test rendering and dismissal on an isolated compositor. Use synthetic
   controls so tests preserve live audio and brightness.
