@@ -52,7 +52,7 @@ pub fn run(claim: Claim) -> Result<()> {
     let socket = server
         .socket
         .try_clone()
-        .context("duplicate the Volt listener")?;
+        .context("duplicate the Waynotice listener")?;
     let ipc = glib::unix_fd_add_local(socket.as_raw_fd(), glib::IOCondition::IN, {
         let overlay = overlay.clone();
         let event_loop = event_loop.clone();
@@ -116,7 +116,7 @@ pub fn run(claim: Claim) -> Result<()> {
     }
     state.hide();
     if let Some(error) = error.take() {
-        return Err(error).context("receive a Volt update");
+        return Err(error).context("receive a Waynotice update");
     }
     Ok(())
 }
@@ -163,9 +163,9 @@ impl Overlay {
                 .resizable(false)
                 .focusable(false)
                 .build();
-            window.add_css_class("volt-osd");
+            window.add_css_class("waynotice-osd");
             window.init_layer_shell();
-            window.set_namespace(Some("volt"));
+            window.set_namespace(Some("waynotice"));
             window.set_layer(Layer::Overlay);
             window.set_anchor(Edge::Bottom, true);
             window.set_margin(Edge::Bottom, BOTTOM_MARGIN);

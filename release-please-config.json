@@ -18,11 +18,11 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value == 'volt')].version"
+          "jsonpath": "$.package[?(@.name.value == 'waynotice')].version"
         },
         {
           "type": "generic",
-          "path": "packaging/volt.spec"
+          "path": "packaging/waynotice.spec"
         }
       ]
     }

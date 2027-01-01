@@ -1,6 +1,6 @@
 use std::env;
 use std::fs::OpenOptions;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -51,8 +51,18 @@ impl Appearance {
             .filter(|path| path.is_absolute())
             .or_else(|| home.as_ref().map(|path| path.join(".config")));
         config_root.map_or_else(Self::default, |root| {
-            Self::load_from(&root.join("volt"), home.as_deref())
+            Self::load_from_root(&root, home.as_deref())
         })
+    }
+
+    fn load_from_root(config_root: &Path, home: Option<&Path>) -> Self {
+        let config_dir = config_root.join("waynotice");
+        match config_dir.join("config.toml").symlink_metadata() {
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                Self::load_from(&config_root.join("volt"), home)
+            }
+            _ => Self::load_from(&config_dir, home),
+        }
     }
 
     fn load_from(config_dir: &Path, home: Option<&Path>) -> Self {
@@ -181,6 +191,44 @@ fn corner_radius<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::E
 mod tests {
     use super::*;
     use std::fs;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn legacy_config_is_used_only_when_waynotice_config_is_absent() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let legacy_dir = root.path().join("volt");
+        fs::create_dir(&legacy_dir)?;
+        fs::write(
+            legacy_dir.join("config.toml"),
+            "font = 'Legacy'\ntheme = 'theme.toml'\n",
+        )?;
+        fs::write(
+            legacy_dir.join("theme.toml"),
+            "[panel]\ncorner_radius = 7\n",
+        )?;
+        let appearance = Appearance::load_from_root(root.path(), None);
+        assert_eq!(appearance.font.as_deref(), Some("Legacy"));
+        assert_eq!(
+            appearance.theme.expect("legacy theme").panel.corner_radius,
+            7.0
+        );
+
+        let config_dir = root.path().join("waynotice");
+        fs::create_dir(&config_dir)?;
+        let config = config_dir.join("config.toml");
+        fs::write(&config, "font = 'Current'\n")?;
+        let appearance = Appearance::load_from_root(root.path(), None);
+        assert_eq!(appearance.font.as_deref(), Some("Current"));
+        assert!(appearance.theme.is_none());
+
+        fs::write(&config, "invalid TOML")?;
+        assert!(Appearance::load_from_root(root.path(), None).font.is_none());
+
+        fs::remove_file(&config)?;
+        symlink(config_dir.join("missing.toml"), &config)?;
+        assert!(Appearance::load_from_root(root.path(), None).font.is_none());
+        Ok(())
+    }
 
     #[test]
     fn example_follows_gtk_and_optional_nord_matches_builtin_values() -> anyhow::Result<()> {
