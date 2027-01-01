@@ -186,11 +186,18 @@ then run `systemctl --user daemon-reload`. Your configuration is kept.
 
 ## Fedora RPM
 
-CI builds and tests the RPM on Fedora 45 and Rawhide. COPR publishing is paused.
-Use the local installation above to install from this checkout.
+Waynotice is available through the [wayland-utils COPR](https://copr.fedorainfracloud.org/coprs/washkinazy/wayland-utils/)
+for Fedora 45 and Rawhide on x86_64.
+
+```sh
+sudo dnf copr enable washkinazy/wayland-utils
+sudo dnf install waynotice
+```
 
 The RPM installs `/usr/bin/waynotice` and puts the example settings and Nord theme
-under `/usr/share/waynotice/`. Remove an existing RPM install with
+under `/usr/share/waynotice/`. If your Niri bindings point to
+`~/.local/bin/waynotice`, update them to `/usr/bin/waynotice` and remove the local
+install before starting the packaged user service. Remove the RPM with
 `sudo dnf remove waynotice`. If you're switching from this project's Volt RPM,
 remove the old `volt` package after updating your session commands and any
 theme path under `/usr/share/volt/`. See [release and COPR setup](packaging/COPR.md).

@@ -21,8 +21,6 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    # Keep COPR paused unless publishing is explicitly enabled for this repository.
-    if: ${{ vars.COPR_PUBLISH_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     container: registry.fedoraproject.org/fedora:45
     timeout-minutes: 15
@@ -37,14 +35,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Verify release commit is on main
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)
+          if ! git -c safe.directory="$GITHUB_WORKSPACE" merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
+            echo 'The release tag must point to a commit on main.' >&2
+            exit 1
+          fi
+          printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
       - name: Verify tag and package versions agree
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: python3 scripts/check-version.py --tag "$RELEASE_TAG"
       - name: Submit tagged sources to COPR
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_COMMIT: ${{ steps.source.outputs.commit }}
           COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
         shell: bash
         run: |
@@ -55,7 +65,8 @@ jobs:
           trap 'rm -f "$config"' EXIT
           printf '%s\n' "$COPR_CONFIG" > "$config"
           package=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["name"])')
-          copr-cli --config "$config" buildscm washkinazy/vShell \
+          copr-cli --config "$config" buildscm washkinazy/wayland-utils \
             --clone-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
-            --type git --commit "$RELEASE_TAG" \
-            --subdir packaging --spec "$package.spec" --method rpkg --enable-net on --nowait
+            --type git --commit "$RELEASE_COMMIT" \
+            --subdir packaging --spec "$package.spec" --method rpkg \
+            --chroot fedora-45-x86_64 --chroot fedora-rawhide-x86_64 --enable-net on --nowait
