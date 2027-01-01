@@ -21,7 +21,7 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use rustix::process::{geteuid, getuid};
 
-use crate::Indicator;
+use crate::{Indicator, controls};
 
 pub(crate) fn notify_ready() -> Result<()> {
     if let Some(address) = env::var_os("NOTIFY_SOCKET") {
@@ -45,6 +45,21 @@ fn send_readiness(address: &OsStr) -> io::Result<()> {
     socket.set_nonblocking(true)?;
     socket.send_to_addr(b"READY=1", &address)?;
     Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DaemonMode {
+    Standalone,
+    Notifications,
+}
+
+impl DaemonMode {
+    fn socket_path(self, base: &Path) -> PathBuf {
+        base.with_extension(match self {
+            Self::Standalone => "sock",
+            Self::Notifications => "notify.sock",
+        })
+    }
 }
 
 pub struct Session {
@@ -130,7 +145,7 @@ impl Session {
         match lock.try_lock() {
             Ok(()) => Ok(Some(Claim {
                 lock,
-                path: self.base.with_extension("sock"),
+                base: self.base.clone(),
                 display: self.display.clone(),
             })),
             Err(TryLockError::WouldBlock) => Ok(None),
@@ -138,10 +153,10 @@ impl Session {
         }
     }
 
-    pub fn publish(&self, indicator: Indicator) -> Result<()> {
+    pub fn publish(&self, indicator: Indicator, mode: DaemonMode) -> Result<()> {
         let notifier = UnixDatagram::unbound()?;
         notifier.set_write_timeout(Some(Duration::from_millis(500)))?;
-        let path = self.base.with_extension("sock");
+        let path = mode.socket_path(&self.base);
         let payload = indicator.encode();
         let send = || -> Result<bool> {
             self.display.verify()?;
@@ -161,24 +176,48 @@ impl Session {
         if send()? {
             return Ok(());
         }
-        let mut child = Command::new(env::current_exe()?)
-            .arg("daemon")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .context("start the Waynotice daemon")?;
+        let mut child = match mode {
+            DaemonMode::Standalone => Some(
+                Command::new(env::current_exe()?)
+                    .arg("daemon")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .process_group(0)
+                    .spawn()
+                    .context("start the Waynotice OSD daemon")?,
+            ),
+            DaemonMode::Notifications => {
+                controls::command(
+                    "systemctl",
+                    &["--user", "--no-block", "start", "waynotice.service"],
+                )
+                .context("start waynotice.service for the media indicator")?;
+                None
+            }
+        };
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline {
             if send()? {
                 return Ok(());
             }
-            if let Some(status) = child.try_wait()? {
-                ensure!(status.success(), "Waynotice daemon exited with {status}");
+            if let Some(child) = &mut child
+                && let Some(status) = child.try_wait()?
+            {
+                ensure!(
+                    status.success(),
+                    "Waynotice OSD daemon exited with {status}"
+                );
             }
             thread::sleep(Duration::from_millis(25));
         }
-        bail!("the Waynotice daemon did not become ready")
+        match mode {
+            DaemonMode::Standalone => bail!("the Waynotice OSD daemon did not become ready"),
+            DaemonMode::Notifications => {
+                bail!(
+                    "waynotice.service did not become ready for this Wayland session; see systemctl --user status waynotice.service"
+                )
+            }
+        }
     }
 }
 
@@ -211,32 +250,54 @@ fn socket_identity(path: &Path) -> Result<(u64, u64)> {
 
 pub struct Claim {
     lock: File,
-    path: PathBuf,
+    base: PathBuf,
     display: DisplaySocket,
 }
 
 impl Claim {
-    pub fn listen(self) -> Result<Server> {
+    pub fn listen(self, mode: DaemonMode) -> Result<Server> {
         self.display.verify()?;
-        remove_socket(&self.path)?;
-        let socket = UnixDatagram::bind(&self.path).context("bind the Waynotice daemon socket")?;
-        let server = Server {
+        let mut listeners = vec![Listener::bind(
+            DaemonMode::Standalone.socket_path(&self.base),
+        )?];
+        if mode == DaemonMode::Notifications {
+            listeners.push(Listener::bind(mode.socket_path(&self.base))?);
+        }
+        Ok(Server {
+            listeners,
             _lock: self.lock,
-            socket,
-            path: self.path,
-        };
-        server.socket.set_nonblocking(true)?;
-        Ok(server)
+        })
     }
 }
 
 pub struct Server {
+    // Drop the socket files before releasing the display lock.
+    listeners: Vec<Listener>,
     _lock: File,
-    pub socket: UnixDatagram,
+}
+
+impl Server {
+    pub fn sockets(&self) -> impl Iterator<Item = &UnixDatagram> {
+        self.listeners.iter().map(|listener| &listener.socket)
+    }
+}
+
+struct Listener {
+    socket: UnixDatagram,
     path: PathBuf,
 }
 
-impl Drop for Server {
+impl Listener {
+    fn bind(path: PathBuf) -> Result<Self> {
+        remove_socket(&path)?;
+        let socket = UnixDatagram::bind(&path).context("bind the Waynotice daemon socket")?;
+        let listener = Self { socket, path };
+        listener.socket.set_nonblocking(true)?;
+        Ok(listener)
+    }
+}
+
+impl Drop for Listener {
     fn drop(&mut self) {
         let _ = remove_socket(&self.path);
     }
@@ -281,6 +342,66 @@ mod tests {
         let count = abstract_listener.recv(&mut payload)?;
         assert_eq!(&payload[..count], b"READY=1");
         assert!(send_readiness(OsStr::new("relative/path")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_full_daemon_owns_the_notification_mode_socket() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("wayland-test");
+        let _compositor = UnixListener::bind(&path)?;
+        let session = Session {
+            base: directory.path().join("waynotice"),
+            display: DisplaySocket {
+                identity: socket_identity(&path)?,
+                path,
+            },
+        };
+        let managed_path = DaemonMode::Notifications.socket_path(&session.base);
+        let shared_path = DaemonMode::Standalone.socket_path(&session.base);
+        let notifier = UnixDatagram::unbound()?;
+
+        let standalone = session
+            .claim()?
+            .context("claim standalone session")?
+            .listen(DaemonMode::Standalone)?;
+        assert_eq!(standalone.sockets().count(), 1);
+        assert_eq!(
+            notifier.send_to(b"test", &managed_path).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        assert!(session.claim()?.is_none());
+        drop(standalone);
+
+        fs::write(&managed_path, b"user file")?;
+        assert!(
+            session
+                .claim()?
+                .context("claim full session")?
+                .listen(DaemonMode::Notifications)
+                .is_err()
+        );
+        assert!(!shared_path.exists());
+        assert_eq!(fs::read(&managed_path)?, b"user file");
+        fs::remove_file(&managed_path)?;
+
+        let combined = session
+            .claim()?
+            .context("claim full session")?
+            .listen(DaemonMode::Notifications)?;
+        notifier.send_to(b"old", &shared_path)?;
+        notifier.send_to(b"new", &managed_path)?;
+        let mut buffer = [0; 3];
+        {
+            let mut sockets = combined.sockets();
+            assert_eq!(sockets.next().unwrap().recv(&mut buffer)?, 3);
+            assert_eq!(&buffer, b"old");
+            assert_eq!(sockets.next().unwrap().recv(&mut buffer)?, 3);
+            assert_eq!(&buffer, b"new");
+        }
+        drop(combined);
+        assert!(!shared_path.exists());
+        assert!(!managed_path.exists());
         Ok(())
     }
 

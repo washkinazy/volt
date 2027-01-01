@@ -1,7 +1,7 @@
 use std::{
     cell::RefCell,
     io,
-    os::fd::AsRawFd,
+    os::{fd::AsRawFd, unix::net::UnixDatagram},
     path::Path,
     rc::Rc,
     time::{Duration, Instant},
@@ -16,7 +16,7 @@ use crate::{
     config::Appearance,
     leds::Watcher,
     notifications, panel,
-    session::{self, Claim},
+    session::{self, Claim, DaemonMode},
 };
 
 const BOTTOM_MARGIN: i32 = 64;
@@ -30,7 +30,7 @@ struct Overlay {
     dismissal: Option<glib::SourceId>,
 }
 
-pub fn run(claim: Claim, enable_notifications: bool) -> Result<()> {
+pub fn run(claim: Claim, mode: DaemonMode) -> Result<()> {
     gdk::set_allowed_backends("wayland");
     gtk::init().map_err(|error| anyhow::anyhow!("open the Wayland display. {error}"))?;
     let display = gdk::Display::default().context("open the Wayland display")?;
@@ -43,14 +43,12 @@ pub fn run(claim: Claim, enable_notifications: bool) -> Result<()> {
         "the Wayland display does not support click-through surfaces"
     );
 
-    // Claim::listen rechecks the named display socket after GTK connects.
-    let server = claim.listen()?;
-    let _notifications = enable_notifications
+    // Advertise the managed OSD socket only after acquiring the notification bus name.
+    let _notifications = (mode == DaemonMode::Notifications)
         .then(notifications::Service::start)
         .transpose()?;
-    if enable_notifications {
-        session::notify_ready()?;
-    }
+    // Claim::listen rechecks the named display socket after GTK connects.
+    let server = claim.listen(mode)?;
     let appearance = Appearance::load();
     panel::install_style(&display, &appearance);
     let overlay = Rc::new(RefCell::new(Overlay {
@@ -61,35 +59,41 @@ pub fn run(claim: Claim, enable_notifications: bool) -> Result<()> {
     let event_loop = glib::MainLoop::new(None, false);
     let error = Rc::new(RefCell::new(None));
 
-    let socket = server
-        .socket
-        .try_clone()
-        .context("duplicate the Waynotice listener")?;
-    let ipc = glib::unix_fd_add_local(socket.as_raw_fd(), glib::IOCondition::IN, {
-        let overlay = overlay.clone();
-        let event_loop = event_loop.clone();
-        let error = error.clone();
-        move |_, _| {
-            let mut bytes = [0; 3];
-            let mut latest = None;
-            for _ in 0..64 {
-                match socket.recv(&mut bytes) {
-                    Ok(length) => latest = Indicator::decode(&bytes[..length]).or(latest),
-                    Err(cause) if cause.kind() == io::ErrorKind::WouldBlock => break,
-                    Err(cause) if cause.kind() == io::ErrorKind::Interrupted => continue,
-                    Err(cause) => {
-                        *error.borrow_mut() = Some(cause);
-                        event_loop.quit();
-                        break;
+    let sockets = server
+        .sockets()
+        .map(UnixDatagram::try_clone)
+        .collect::<io::Result<Vec<_>>>()
+        .context("duplicate the Waynotice listeners")?;
+    let ipc = sockets
+        .into_iter()
+        .map(|socket| {
+            glib::unix_fd_add_local(socket.as_raw_fd(), glib::IOCondition::IN, {
+                let overlay = overlay.clone();
+                let event_loop = event_loop.clone();
+                let error = error.clone();
+                move |_, _| {
+                    let mut bytes = [0; 3];
+                    let mut latest = None;
+                    for _ in 0..64 {
+                        match socket.recv(&mut bytes) {
+                            Ok(length) => latest = Indicator::decode(&bytes[..length]).or(latest),
+                            Err(cause) if cause.kind() == io::ErrorKind::WouldBlock => break,
+                            Err(cause) if cause.kind() == io::ErrorKind::Interrupted => continue,
+                            Err(cause) => {
+                                *error.borrow_mut() = Some(cause);
+                                event_loop.quit();
+                                break;
+                            }
+                        }
                     }
+                    if let Some(indicator) = latest {
+                        show(&overlay, indicator);
+                    }
+                    glib::ControlFlow::Continue
                 }
-            }
-            if let Some(indicator) = latest {
-                show(&overlay, indicator);
-            }
-            glib::ControlFlow::Continue
-        }
-    });
+            })
+        })
+        .collect::<Vec<_>>();
 
     let mut watcher = Watcher::default();
     let leds = Path::new("/sys/class/leds");
@@ -117,8 +121,15 @@ pub fn run(claim: Claim, enable_notifications: bool) -> Result<()> {
         glib::unix_signal_add_local(libc::SIGTERM, quit(&event_loop)),
         glib::unix_signal_add_local(libc::SIGINT, quit(&event_loop)),
     ];
-    event_loop.run();
-    for source in [ipc, led_timer].into_iter().chain(terminate) {
+    let ready = if mode == DaemonMode::Notifications {
+        session::notify_ready()
+    } else {
+        Ok(())
+    };
+    if ready.is_ok() {
+        event_loop.run();
+    }
+    for source in ipc.into_iter().chain([led_timer]).chain(terminate) {
         source.remove();
     }
     display.disconnect(display_closed);
@@ -130,7 +141,7 @@ pub fn run(claim: Claim, enable_notifications: bool) -> Result<()> {
     if let Some(error) = error.take() {
         return Err(error).context("receive a Waynotice update");
     }
-    Ok(())
+    ready
 }
 
 fn quit(event_loop: &glib::MainLoop) -> impl FnMut() -> glib::ControlFlow + use<> {

@@ -69,28 +69,31 @@ to history. Reload to use changed rules for new notifications.
 
 ## System indicators in Niri
 
-If you use another desktop notification service, run `waynotice daemon` in
-your Wayland session or start it at login to see Caps Lock, Num Lock, and
-Scroll Lock changes. Media commands start the OSD daemon on demand. The overlay
-updates as you press the keys and disappears when the controls stop changing.
-Run `waynotice --help` to see all commands.
+Media keys update the overlay in place, and it disappears when the controls
+stop changing. In notification mode, prefix media commands with
+`--notifications` as shown below. If the daemon is still starting or is down,
+the key requests `waynotice.service` and waits for the OSD on the current
+Wayland display. A volume or brightness change still takes effect if the
+service cannot start.
 
-Use this startup line in standalone OSD mode. Merge the media keys into your
-existing `binds` block for either mode. The example uses a locally installed binary. For
-the Fedora RPM, use `/usr/bin/waynotice` in these commands.
+For a standalone OSD alongside another notification daemon, start
+`waynotice daemon` at login to see keyboard lock changes. Omit the
+`--notifications` flag from the media bindings to start the standalone OSD
+on demand. Run `waynotice --help` to see all commands.
+
+Merge these keys into your existing `binds` block. The example uses a local
+install. For the Fedora RPM, use `/usr/bin/waynotice`.
 
 ```kdl
-spawn-at-startup "~/.local/bin/waynotice" "daemon"
-
 binds {
-    XF86AudioRaiseVolume allow-when-locked=true { spawn "~/.local/bin/waynotice" "--output-volume" "raise"; }
-    XF86AudioLowerVolume allow-when-locked=true { spawn "~/.local/bin/waynotice" "--output-volume" "lower"; }
-    XF86AudioMute allow-when-locked=true { spawn "~/.local/bin/waynotice" "--output-volume" "mute-toggle"; }
-    XF86AudioMicMute allow-when-locked=true { spawn "~/.local/bin/waynotice" "--input-volume" "mute-toggle"; }
-    XF86MonBrightnessUp allow-when-locked=true { spawn "~/.local/bin/waynotice" "--brightness" "raise"; }
-    XF86MonBrightnessDown allow-when-locked=true { spawn "~/.local/bin/waynotice" "--brightness" "lower"; }
-    XF86KbdBrightnessUp allow-when-locked=true { spawn "~/.local/bin/waynotice" "--keyboard-brightness" "raise"; }
-    XF86KbdBrightnessDown allow-when-locked=true { spawn "~/.local/bin/waynotice" "--keyboard-brightness" "lower"; }
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "~/.local/bin/waynotice" "--notifications" "--output-volume" "raise"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "~/.local/bin/waynotice" "--notifications" "--output-volume" "lower"; }
+    XF86AudioMute allow-when-locked=true { spawn "~/.local/bin/waynotice" "--notifications" "--output-volume" "mute-toggle"; }
+    XF86AudioMicMute allow-when-locked=true { spawn "~/.local/bin/waynotice" "--notifications" "--input-volume" "mute-toggle"; }
+    XF86MonBrightnessUp allow-when-locked=true { spawn "~/.local/bin/waynotice" "--notifications" "--brightness" "raise"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "~/.local/bin/waynotice" "--notifications" "--brightness" "lower"; }
+    XF86KbdBrightnessUp allow-when-locked=true { spawn "~/.local/bin/waynotice" "--notifications" "--keyboard-brightness" "raise"; }
+    XF86KbdBrightnessDown allow-when-locked=true { spawn "~/.local/bin/waynotice" "--notifications" "--keyboard-brightness" "lower"; }
 }
 ```
 

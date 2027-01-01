@@ -144,7 +144,7 @@ impl Action {
     }
 }
 
-fn command(program: &str, args: &[&str]) -> Result<String> {
+pub(crate) fn command(program: &str, args: &[&str]) -> Result<String> {
     let output = Command::new("timeout")
         .args(["--kill-after=1s", "5s", program])
         .args(args)
