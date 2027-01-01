@@ -272,6 +272,10 @@ fn history_catchers(on_event: &EventHandler) -> Vec<gtk::Window> {
         ".waynotice-outside { background: transparent; box-shadow: none; border: none; }",
     );
 
+    // A transparent texture supplies a buffer even when CSS draws no background.
+    let pixel = glib::Bytes::from_static(&[0, 0, 0, 0]);
+    let texture = gdk::MemoryTexture::new(1, 1, gdk::MemoryFormat::R8g8b8a8, &pixel, 4);
+
     // Map these first so the history window appears above them on the same layer.
     (0..monitors.n_items())
         .filter_map(|index| monitors.item(index).and_downcast::<gdk::Monitor>())
@@ -281,6 +285,7 @@ fn history_catchers(on_event: &EventHandler) -> Vec<gtk::Window> {
                 .focusable(false)
                 .build();
             catcher.add_css_class("waynotice-outside");
+            catcher.set_child(Some(&gtk::Picture::for_paintable(&texture)));
             catcher
                 .style_context()
                 .add_provider(&transparent, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
