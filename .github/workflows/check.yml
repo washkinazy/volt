@@ -128,6 +128,8 @@ jobs:
           cmp config.example.toml "$examples/config.example.toml"
           cmp notifications.example.toml "$examples/notifications.example.toml"
           sed "s|@WAYNOTICE@|%h/.local/bin/$package|g" "packaging/$package.service.in" | cmp - "$unit"
+          grep -Fx 'Type=notify' "$unit"
+          test -z "$(sed -n '/^BusName=/p' "$unit")"
           cmp themes/nord.toml "$examples/themes/nord.toml"
           test ! -e "$config"
 

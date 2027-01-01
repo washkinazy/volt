@@ -1,12 +1,15 @@
 use std::{
     collections::hash_map::DefaultHasher,
     env,
+    ffi::OsStr,
     fs::{self, File, OpenOptions, TryLockError},
     hash::{Hash, Hasher},
     io,
+    os::linux::net::SocketAddrExt,
     os::unix::{
+        ffi::OsStrExt,
         fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
-        net::UnixDatagram,
+        net::{SocketAddr, UnixDatagram},
         process::CommandExt,
     },
     path::{Path, PathBuf},
@@ -19,6 +22,30 @@ use anyhow::{Context, Result, bail, ensure};
 use rustix::process::{geteuid, getuid};
 
 use crate::Indicator;
+
+pub(crate) fn notify_ready() -> Result<()> {
+    if let Some(address) = env::var_os("NOTIFY_SOCKET") {
+        send_readiness(&address).context("notify systemd that Waynotice is ready")?;
+    }
+    Ok(())
+}
+
+fn send_readiness(address: &OsStr) -> io::Result<()> {
+    let address = if let Some(name) = address.as_bytes().strip_prefix(b"@") {
+        SocketAddr::from_abstract_name(name)?
+    } else if Path::new(address).is_absolute() {
+        SocketAddr::from_pathname(address)?
+    } else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected a filesystem or abstract Unix notification socket",
+        ));
+    };
+    let socket = UnixDatagram::unbound()?;
+    socket.set_nonblocking(true)?;
+    socket.send_to_addr(b"READY=1", &address)?;
+    Ok(())
+}
 
 pub struct Session {
     base: PathBuf,
@@ -233,6 +260,29 @@ fn remove_socket(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::{fs::symlink, net::UnixListener};
+
+    #[test]
+    fn sends_systemd_readiness_to_a_private_socket() -> Result<()> {
+        let temporary = tempfile::tempdir()?;
+        let path = temporary.path().join("notify");
+        let listener = UnixDatagram::bind(&path)?;
+        listener.set_read_timeout(Some(Duration::from_secs(1)))?;
+        send_readiness(path.as_os_str())?;
+        let mut payload = [0; 32];
+        let count = listener.recv(&mut payload)?;
+        assert_eq!(&payload[..count], b"READY=1");
+
+        let name = path.as_os_str().as_bytes();
+        let abstract_address = SocketAddr::from_abstract_name(name)?;
+        let abstract_listener = UnixDatagram::bind_addr(&abstract_address)?;
+        abstract_listener.set_read_timeout(Some(Duration::from_secs(1)))?;
+        let address = std::ffi::OsString::from(format!("@{}", path.display()));
+        send_readiness(&address)?;
+        let count = abstract_listener.recv(&mut payload)?;
+        assert_eq!(&payload[..count], b"READY=1");
+        assert!(send_readiness(OsStr::new("relative/path")).is_err());
+        Ok(())
+    }
 
     #[test]
     fn socket_aliases_share_identity_and_replacements_do_not() -> Result<()> {

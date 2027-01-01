@@ -4,8 +4,8 @@ ConditionEnvironment=WAYLAND_DISPLAY
 PartOf=graphical-session.target
 
 [Service]
-Type=dbus
-BusName=org.freedesktop.Notifications
+Type=notify
+NotifyAccess=main
 ExecStart=@WAYNOTICE@ daemon --notifications
 ExecReload=@WAYNOTICE@ notifications reload
 Restart=on-failure
