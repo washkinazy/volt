@@ -5,7 +5,7 @@ Name:           waynotice
 Version:        0.2.0
 # x-release-please-end
 Release:        1%{?dist}
-Summary:        Wayland on-screen display for media controls and keyboard locks
+Summary:        Wayland notification daemon and on-screen display
 License:        MIT
 URL:            https://github.com/washkinazy/waynotice
 Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
@@ -16,13 +16,15 @@ BuildRequires:  gcc
 BuildRequires:  pkgconf-pkg-config
 BuildRequires:  gtk4-devel
 BuildRequires:  gtk4-layer-shell-devel
+BuildRequires:  systemd-rpm-macros
 Requires:       wireplumber
 Requires:       brightnessctl
 Requires:       /usr/bin/timeout
 Suggests:       ddcutil
 
 %description
-Waynotice displays Wayland notifications for volume, brightness, and keyboard locks.
+Waynotice displays desktop notifications and system feedback for volume,
+brightness, and keyboard locks.
 
 %prep
 %autosetup
@@ -38,14 +40,28 @@ test "$(target/release/%{name} --version)" = "%{name} %{version}"
 
 %install
 install -Dm755 target/release/%{name} %{buildroot}%{_bindir}/%{name}
+install -Dm644 notifications.example.toml %{buildroot}%{_datadir}/%{name}/notifications.example.toml
+install -d %{buildroot}%{_userunitdir}
+sed 's|@WAYNOTICE@|%{_bindir}/%{name}|g' packaging/waynotice.service.in > %{buildroot}%{_userunitdir}/%{name}.service
 install -Dm644 config.example.toml %{buildroot}%{_datadir}/%{name}/config.example.toml
 install -Dm644 themes/nord.toml %{buildroot}%{_datadir}/%{name}/themes/nord.toml
+
+%post
+%systemd_user_post %{name}.service
+
+%preun
+%systemd_user_preun %{name}.service
+
+%postun
+%systemd_user_postun %{name}.service
 
 %files
 %license LICENSE
 %doc README.md CHANGELOG.md
 %{_bindir}/%{name}
+%{_userunitdir}/%{name}.service
 %dir %{_datadir}/%{name}
 %{_datadir}/%{name}/config.example.toml
+%{_datadir}/%{name}/notifications.example.toml
 %dir %{_datadir}/%{name}/themes
 %{_datadir}/%{name}/themes/nord.toml

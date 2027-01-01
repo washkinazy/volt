@@ -1,0 +1,14 @@
+# App notification behavior. GTK supplies the active desktop appearance.
+max_visible = 4
+history_limit = 50
+
+# Rules are applied in order. A later match can override a field.
+# Match with app (desktop entry or app name), category, and/or urgency.
+# Visibility is "popup", "history-only", or "hidden".
+#
+# [[rules]]
+# app = "org.example.Chat"
+# urgency = "low"
+# visibility = "history-only"
+# group = true
+# timeout_ms = 2000

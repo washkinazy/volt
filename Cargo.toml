@@ -4,7 +4,7 @@ name = "waynotice"
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.89"
-description = "Wayland on-screen display for media controls and keyboard locks"
+description = "Wayland notification daemon and on-screen display"
 
 [dependencies]
 anyhow = "1"

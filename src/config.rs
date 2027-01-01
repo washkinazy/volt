@@ -1,6 +1,6 @@
 use std::env;
 use std::fs::OpenOptions;
-use std::io::{ErrorKind, Read};
+use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -43,14 +43,8 @@ impl InlineTheme {
 
 impl Appearance {
     pub(crate) fn load() -> Self {
-        let home = env::var_os("HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute());
-        let config_root = env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .or_else(|| home.as_ref().map(|path| path.join(".config")));
-        config_root.map_or_else(Self::default, |root| {
+        let (root, home) = config_root();
+        root.map_or_else(Self::default, |root| {
             Self::load_from_root(&root, home.as_deref())
         })
     }
@@ -91,26 +85,48 @@ fn resolve_path(value: &str, config_dir: &Path, home: Option<&Path>) -> Option<P
     Some(config_dir.join(value))
 }
 
+fn config_root() -> (Option<PathBuf>, Option<PathBuf>) {
+    let home = env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute());
+    let root = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| home.as_ref().map(|path| path.join(".config")));
+    (root, home)
+}
+
+pub(crate) fn waynotice_config_dir() -> Option<PathBuf> {
+    config_root().0.map(|root| root.join("waynotice"))
+}
+
 fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    toml::from_str(&read_config(path).ok()?).ok()
+}
+
+pub(crate) fn read_config(path: &Path) -> io::Result<String> {
     // Open in nonblocking mode in case a configuration path points to a FIFO.
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(path)
-        .ok()?;
-    let metadata = file.metadata().ok()?;
+        .open(path)?;
+    let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.len() > MAX_CONFIG_BYTES {
-        return None;
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "expected a configuration file of at most 64 KiB",
+        ));
     }
 
     let mut text = String::new();
-    file.take(MAX_CONFIG_BYTES + 1)
-        .read_to_string(&mut text)
-        .ok()?;
+    file.take(MAX_CONFIG_BYTES + 1).read_to_string(&mut text)?;
     if text.len() as u64 > MAX_CONFIG_BYTES {
-        return None;
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "configuration exceeds 64 KiB",
+        ));
     }
-    toml::from_str(&text).ok()
+    Ok(text)
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq)]

@@ -1,17 +1,78 @@
 # Waynotice
 
-Waynotice is a click-through Wayland on-screen display for volume, mute, brightness,
-and keyboard locks.
+Waynotice shows desktop notifications and click-through indicators for volume,
+mute, brightness, and keyboard locks on Wayland.
 
-## Use Waynotice in Niri
+## Desktop notifications
 
-Run `waynotice daemon` in your Wayland session or start it at login so Waynotice can
-show Caps Lock, Num Lock, and Scroll Lock changes. Media commands start the
-daemon on demand. The overlay updates as you press the keys and disappears
-when the controls stop changing. Run `waynotice --help` to see all commands.
+Waynotice owns the standard desktop notification bus name and runs the system
+indicators in the same daemon. App popups and the history panel follow your
+active GTK theme.
 
-Add the startup line to your Niri configuration and merge the media keys into
-your existing `binds` block. The example uses a locally installed binary. For
+When replacing Mako, stop `wm-mako.service` and any standalone Waynotice or
+Volt OSD daemon before starting the notification service.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user start waynotice.service
+```
+
+Replace the Mako and standalone OSD startup entries in Niri with this line.
+Use the Waynotice media key bindings below.
+
+```kdl
+spawn-at-startup "systemctl" "--user" "start" "waynotice.service"
+```
+
+To return to Mako, stop `waynotice.service`, start `wm-mako.service`, and restore
+Mako and the standalone OSD startup entries.
+
+Up to four popups appear at the top right of the focused display. Left-click
+a popup to run its default action, or right-click to dismiss it. Notifications
+can also include action buttons. Normal notifications default to six seconds
+and low urgency to two seconds. Both respect an explicit app timeout.
+Critical notifications default to two seconds even when an app requests
+another timeout.
+
+Click the Waynotice bell in Rail to open the last 50 notifications, grouped
+by app. History lasts for the current daemon session. Choose **Show again**
+to redisplay an entry. The bell menu and history panel both control
+**Do not disturb**. DND hides current and incoming app popups, including
+critical ones, and leaves their history available. App popups received during
+DND stay in history when you turn it off. Apps can mark notifications as
+transient to skip history. Volume, mute, brightness, and keyboard locks
+continue to show their OSDs during DND and stay out of history.
+
+```sh
+waynotice notifications status
+waynotice notifications history
+waynotice notifications dismiss
+waynotice notifications restore
+waynotice notifications reload
+waynotice dnd toggle
+```
+
+To change notification behavior, copy the bundled
+`notifications.example.toml` to
+`${XDG_CONFIG_HOME:-$HOME/.config}/waynotice/notifications.toml`.
+Set `max_visible` between one and four, or change `history_limit` to retain
+up to 100 entries. A history limit of zero disables history. In `[[rules]]`,
+match `app` (desktop entry or app name), `category`, or `urgency`, and
+set `timeout_ms`, `visibility`, or `group`. All selectors in a rule must
+match. Later rules override earlier settings. A rule timeout of zero keeps
+the popup until dismissal, and `history-only` sends a notification directly
+to history. Reload to use changed rules for new notifications.
+
+## System indicators in Niri
+
+If you use another desktop notification service, run `waynotice daemon` in
+your Wayland session or start it at login to see Caps Lock, Num Lock, and
+Scroll Lock changes. Media commands start the OSD daemon on demand. The overlay
+updates as you press the keys and disappears when the controls stop changing.
+Run `waynotice --help` to see all commands.
+
+Use this startup line in standalone OSD mode. Merge the media keys into your
+existing `binds` block for either mode. The example uses a locally installed binary. For
 the Fedora RPM, use `/usr/bin/waynotice` in these commands.
 
 ```kdl
@@ -38,7 +99,7 @@ Some keyboard layouts leave the Scroll Lock LED unchanged. If you use Scroll
 Lock as a toggle, add `scrolllock:mod3` to the comma-separated `options` in
 Niri's `input.keyboard.xkb` settings.
 
-## Appearance
+## OSD appearance
 
 Waynotice follows your session's GTK 4 theme and font by default. To customize it,
 copy the installed `config.example.toml` to
@@ -91,9 +152,10 @@ just install
 ```
 
 The recipe builds a release executable in Podman and installs it to
-`~/.local/bin/waynotice`. The example settings and Nord theme are installed under
-`${XDG_DATA_HOME:-$HOME/.local/share}/waynotice/examples/`. Use an absolute path
-for `XDG_DATA_HOME` to override the default.
+`~/.local/bin/waynotice`. The settings examples and Nord OSD theme are installed
+under `${XDG_DATA_HOME:-$HOME/.local/share}/waynotice/examples/`. The service is
+installed under `${XDG_DATA_HOME:-$HOME/.local/share}/systemd/user/`. Use an
+absolute path for `XDG_DATA_HOME` to override the default.
 
 If you're upgrading from Volt, install Waynotice and stop the Volt daemon
 before switching your Niri startup command and key bindings to `waynotice`.
@@ -107,8 +169,9 @@ switched over, run `just uninstall` from your previous Volt checkout to remove
 its local binary and examples.
 
 To remove a local install, remove any Waynotice startup line and key bindings
-you added to Niri, then stop the running daemon or log out. Run `just uninstall`
-to remove the executable and bundled examples. Your configuration is kept.
+you added to Niri, then stop `waynotice.service` or the standalone OSD daemon.
+Run `just uninstall` to remove the executable, service, and bundled examples,
+then run `systemctl --user daemon-reload`. Your configuration is kept.
 
 ## Fedora RPM
 

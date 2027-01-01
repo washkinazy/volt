@@ -1,6 +1,6 @@
 # Working on Waynotice
 
-Waynotice is a Rust on-screen display for Wayland media controls and keyboard locks.
+Waynotice is a Rust notification daemon and on-screen display for Wayland.
 Target Fedora and standalone Niri first. Read [README.md](README.md) for usage,
 command behavior, and local setup.
 
@@ -62,6 +62,9 @@ can auto-merge after validation. Release Please owns version bumps.
 ## Architecture and implementation
 
 - Keep backend calls and LED state sampling independent of Wayland rendering.
+- Use GTK widgets and the active GTK theme for app popups and history.
+  Apply Do Not Disturb only to app notifications. Exercise D-Bus ownership and
+  tray registration on an isolated session bus before changing a live session.
 - Use a non-interactive Wayland overlay layer for the transient OSD. Scope its
   socket and instance to the Wayland session and serialize media commands.
 - Read only published lock LED state. Do not capture keystrokes or request

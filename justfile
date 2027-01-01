@@ -11,12 +11,21 @@ install: build
         /*) data_dir="$XDG_DATA_HOME/waynotice" ;;
         *) data_dir="$HOME/.local/share/waynotice" ;;
     esac
+    systemd_dir="${data_dir%/waynotice}/systemd"
+    unit_dir="$systemd_dir/user"
     examples_dir="$data_dir/examples"
     if [[ -L "$data_dir" || -L "$examples_dir" || -L "$examples_dir/themes" ]]; then
         echo "Waynotice's example directories must not be symbolic links." >&2
         exit 1
     fi
+    if [[ -L "$systemd_dir" || -L "$unit_dir" ]]; then
+        echo "Waynotice's systemd data directories must not be symbolic links." >&2
+        exit 1
+    fi
     install -DTm644 -- config.example.toml "$examples_dir/config.example.toml"
+    install -DTm644 -- notifications.example.toml "$examples_dir/notifications.example.toml"
+    sed 's|@WAYNOTICE@|%h/.local/bin/waynotice|g' packaging/waynotice.service.in |
+        install -DTm644 -- /dev/stdin "$unit_dir/waynotice.service"
     install -DTm644 -- themes/nord.toml "$examples_dir/themes/nord.toml"
     install -DTm755 -- "{{build_dir}}/release/waynotice" "$HOME/.local/bin/waynotice"
 
@@ -41,9 +50,14 @@ uninstall:
     }
 
     remove_installed_file "$HOME/.local/bin/waynotice"
+    systemd_dir="${data_dir%/waynotice}/systemd"
+    if [[ ! -L "$systemd_dir" && ! -L "$systemd_dir/user" ]]; then
+        remove_installed_file "$systemd_dir/user/waynotice.service"
+    fi
     examples_dir="$data_dir/examples"
     if [[ ! -L "$data_dir" && ! -L "$examples_dir" ]]; then
         remove_installed_file "$examples_dir/config.example.toml"
+        remove_installed_file "$examples_dir/notifications.example.toml"
         if [[ ! -L "$examples_dir/themes" ]]; then
             remove_installed_file "$examples_dir/themes/nord.toml"
             remove_empty_dir "$examples_dir/themes"
