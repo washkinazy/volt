@@ -24,6 +24,7 @@ const SPACING: i32 = 8;
 pub(super) enum Event {
     Invoke { id: u32, action: String },
     Dismiss(u32),
+    OpenHistoryEntry(u32),
     ClearHistory,
     SetDnd(bool),
     CloseHistory,
@@ -85,11 +86,12 @@ impl Ui {
         &mut self,
         entries: impl IntoIterator<Item = &'a Entry>,
         dnd: bool,
+        can_open: impl Fn(&Entry) -> bool,
     ) {
         let history = self
             .history
             .get_or_insert_with(|| History::new(&self.on_event, dnd));
-        history.update(entries, dnd);
+        history.update(entries, dnd, can_open, &self.on_event);
         if let Some(popup) = &self.popup {
             popup.set_visible(false);
         }
@@ -200,7 +202,13 @@ impl History {
         }
     }
 
-    fn update<'a>(&mut self, entries: impl IntoIterator<Item = &'a Entry>, dnd: bool) {
+    fn update<'a>(
+        &mut self,
+        entries: impl IntoIterator<Item = &'a Entry>,
+        dnd: bool,
+        can_open: impl Fn(&Entry) -> bool,
+        on_event: &EventHandler,
+    ) {
         self.switch.block_signal(&self.switch_handler);
         self.switch.set_active(dnd);
         self.switch.unblock_signal(&self.switch_handler);
@@ -211,8 +219,9 @@ impl History {
         let mut old_groups = std::mem::take(&mut self.groups);
         let mut grouped_rows = HashMap::new();
         for entry in entries {
+            let card = history_card(entry, can_open(entry), on_event);
             let Some(key) = entry.group.as_deref() else {
-                self.list.append(&history_card(entry, true));
+                self.list.append(&card);
                 continue;
             };
             let rows = grouped_rows.entry(key).or_insert_with(|| {
@@ -228,7 +237,7 @@ impl History {
                 self.groups.insert(key.to_owned(), group);
                 rows
             });
-            rows.append(&history_card(entry, false));
+            rows.append(&card);
         }
         let is_empty = self.list.first_child().is_none();
         self.clear.set_sensitive(!is_empty);
@@ -388,10 +397,24 @@ fn popup_card(entry: &Entry, on_event: &EventHandler) -> gtk::Frame {
     card
 }
 
-fn history_card(entry: &Entry, show_application: bool) -> gtk::Frame {
-    gtk::Frame::builder()
-        .child(&card_content(entry, show_application))
-        .build()
+fn history_card(entry: &Entry, can_open: bool, on_event: &EventHandler) -> gtk::Widget {
+    let content = card_content(entry, entry.group.is_none());
+    if !can_open {
+        return gtk::Frame::builder().child(&content).build().upcast();
+    }
+
+    let accessible_name = if entry.notification.summary.trim().is_empty() {
+        app_name(entry)
+    } else {
+        &entry.notification.summary
+    };
+    let button = gtk::Button::builder().child(&content).build();
+    button.update_property(&[gtk::accessible::Property::Label(accessible_name)]);
+    button.set_tooltip_text(Some("Open notification"));
+    let id = entry.id;
+    let on_event = on_event.clone();
+    button.connect_clicked(move |_| on_event(Event::OpenHistoryEntry(id)));
+    button.upcast()
 }
 
 fn card_content(entry: &Entry, show_application: bool) -> gtk::Box {

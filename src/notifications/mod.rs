@@ -1,4 +1,5 @@
 mod bus;
+mod launch;
 mod model;
 mod tray;
 mod ui;
@@ -275,12 +276,18 @@ fn handle_control(
 
 fn handle_ui(state: &State, event: ui::Event) {
     let events = match event {
-        ui::Event::Invoke { id, action } => state.borrow_mut().center.invoke(id, &action),
+        ui::Event::Invoke { id, action } => {
+            state
+                .borrow_mut()
+                .center
+                .invoke(id, &action, Instant::now())
+        }
         ui::Event::Dismiss(id) => state.borrow_mut().center.dismiss(id),
         ui::Event::ClearHistory => {
             state.borrow_mut().center.clear_history();
             Vec::new()
         }
+        ui::Event::OpenHistoryEntry(id) => return open_history_entry(state, id),
         ui::Event::SetDnd(enabled) => return change_dnd(state, enabled),
         ui::Event::CloseHistory => {
             state.borrow_mut().ui.hide_history();
@@ -309,9 +316,38 @@ fn change_dnd(state: &State, enabled: bool) {
 }
 
 fn show_history(state: &mut Controller) {
+    let center = &state.center;
     state
         .ui
-        .show_history(state.center.history(), state.center.dnd());
+        .show_history(center.history(), center.dnd(), |entry| {
+            center.has_history_default(entry.id)
+                || launch::application(&entry.notification).is_some()
+        });
+}
+
+fn open_history_entry(state: &State, id: u32) {
+    let mut controller = state.borrow_mut();
+    let now = Instant::now();
+    let mut events = controller.center.expire(now);
+    let invoked = controller.center.invoke_history_default(id, now);
+    if invoked.is_empty() {
+        let application = controller
+            .center
+            .history()
+            .find(|entry| entry.id == id)
+            .and_then(|entry| launch::application(&entry.notification));
+        if let Some(application) = application {
+            match launch::open(&application) {
+                Ok(()) => controller.ui.hide_history(),
+                Err(error) => eprintln!("waynotice: {error:#}"),
+            }
+        }
+    } else {
+        events.extend(invoked);
+        controller.ui.hide_history();
+    }
+    drop(controller);
+    update(state, events);
 }
 
 fn load_icon(state: &State, id: u32, paths: Vec<String>) {
@@ -361,11 +397,11 @@ fn update(state: &State, events: Vec<Event>) {
                     .visible_total_count()
                     .saturating_sub(center.visible().count());
                 ui.show_popups(center.visible(), overflow);
-                if ui.history_visible() {
-                    ui.show_history(center.history(), center.dnd());
-                }
                 if let Some(tray) = tray {
                     tray.set_dnd(center.dnd());
+                }
+                if controller.ui.history_visible() {
+                    show_history(&mut controller);
                 }
             }
         }));

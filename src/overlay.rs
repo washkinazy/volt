@@ -16,7 +16,7 @@ use crate::{
     config::Appearance,
     leds::Watcher,
     notifications, panel,
-    session::{self, Claim},
+    session::{self, Claim, DaemonMode},
 };
 
 const BOTTOM_MARGIN: i32 = 64;
@@ -30,7 +30,7 @@ struct Overlay {
     dismissal: Option<glib::SourceId>,
 }
 
-pub fn run(claim: Claim, enable_notifications: bool) -> Result<()> {
+pub fn run(claim: Claim, mode: DaemonMode) -> Result<()> {
     gdk::set_allowed_backends("wayland");
     gtk::init().map_err(|error| anyhow::anyhow!("open the Wayland display. {error}"))?;
     let display = gdk::Display::default().context("open the Wayland display")?;
@@ -43,14 +43,14 @@ pub fn run(claim: Claim, enable_notifications: bool) -> Result<()> {
         "the Wayland display does not support click-through surfaces"
     );
 
-    // Claim::listen rechecks the named display socket after GTK connects.
-    let server = claim.listen()?;
-    let _notifications = enable_notifications
-        .then(notifications::Service::start)
-        .transpose()?;
-    if enable_notifications {
-        session::notify_ready()?;
-    }
+    // Advertise the managed OSD socket only after acquiring the notification bus name.
+    // Keep the display claim until the bus name has been released on shutdown.
+    let (server, _notifications) = {
+        let notifications = (mode == DaemonMode::Notifications)
+            .then(notifications::Service::start)
+            .transpose()?;
+        (claim.listen(mode)?, notifications)
+    };
     let appearance = Appearance::load();
     panel::install_style(&display, &appearance);
     let overlay = Rc::new(RefCell::new(Overlay {
@@ -62,7 +62,7 @@ pub fn run(claim: Claim, enable_notifications: bool) -> Result<()> {
     let error = Rc::new(RefCell::new(None));
 
     let socket = server
-        .socket
+        .socket()
         .try_clone()
         .context("duplicate the Waynotice listener")?;
     let ipc = glib::unix_fd_add_local(socket.as_raw_fd(), glib::IOCondition::IN, {
@@ -117,7 +117,14 @@ pub fn run(claim: Claim, enable_notifications: bool) -> Result<()> {
         glib::unix_signal_add_local(libc::SIGTERM, quit(&event_loop)),
         glib::unix_signal_add_local(libc::SIGINT, quit(&event_loop)),
     ];
-    event_loop.run();
+    let ready = if mode == DaemonMode::Notifications {
+        session::notify_ready()
+    } else {
+        Ok(())
+    };
+    if ready.is_ok() {
+        event_loop.run();
+    }
     for source in [ipc, led_timer].into_iter().chain(terminate) {
         source.remove();
     }
@@ -130,7 +137,7 @@ pub fn run(claim: Claim, enable_notifications: bool) -> Result<()> {
     if let Some(error) = error.take() {
         return Err(error).context("receive a Waynotice update");
     }
-    Ok(())
+    ready
 }
 
 fn quit(event_loop: &glib::MainLoop) -> impl FnMut() -> glib::ControlFlow + use<> {

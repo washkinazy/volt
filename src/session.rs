@@ -8,7 +8,7 @@ use std::{
     os::linux::net::SocketAddrExt,
     os::unix::{
         ffi::OsStrExt,
-        fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+        fs::{FileExt, FileTypeExt, MetadataExt, OpenOptionsExt},
         net::{SocketAddr, UnixDatagram},
         process::CommandExt,
     },
@@ -21,7 +21,7 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use rustix::process::{geteuid, getuid};
 
-use crate::Indicator;
+use crate::{Indicator, controls};
 
 pub(crate) fn notify_ready() -> Result<()> {
     if let Some(address) = env::var_os("NOTIFY_SOCKET") {
@@ -45,6 +45,21 @@ fn send_readiness(address: &OsStr) -> io::Result<()> {
     socket.set_nonblocking(true)?;
     socket.send_to_addr(b"READY=1", &address)?;
     Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DaemonMode {
+    Standalone,
+    Notifications,
+}
+
+impl DaemonMode {
+    fn socket_path(self, base: &Path) -> PathBuf {
+        base.with_extension(match self {
+            Self::Standalone => "sock",
+            Self::Notifications => "notify.sock",
+        })
+    }
 }
 
 pub struct Session {
@@ -91,6 +106,7 @@ impl Session {
 
     fn open_lock(&self, name: &str) -> Result<File> {
         let lock = OpenOptions::new()
+            .read(true)
             .write(true)
             .create(true)
             .truncate(false)
@@ -130,7 +146,7 @@ impl Session {
         match lock.try_lock() {
             Ok(()) => Ok(Some(Claim {
                 lock,
-                path: self.base.with_extension("sock"),
+                base: self.base.clone(),
                 display: self.display.clone(),
             })),
             Err(TryLockError::WouldBlock) => Ok(None),
@@ -138,10 +154,15 @@ impl Session {
         }
     }
 
-    pub fn publish(&self, indicator: Indicator) -> Result<()> {
+    pub fn publish(
+        &self,
+        indicator: Indicator,
+        mode: DaemonMode,
+        control_lock: File,
+    ) -> Result<()> {
         let notifier = UnixDatagram::unbound()?;
         notifier.set_write_timeout(Some(Duration::from_millis(500)))?;
-        let path = self.base.with_extension("sock");
+        let path = mode.socket_path(&self.base);
         let payload = indicator.encode();
         let send = || -> Result<bool> {
             self.display.verify()?;
@@ -158,27 +179,92 @@ impl Session {
                 Err(error) => Err(error).context("send the OSD update"),
             }
         };
+        let generation = record_media_change(&control_lock)?;
         if send()? {
             return Ok(());
         }
-        let mut child = Command::new(env::current_exe()?)
-            .arg("daemon")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .context("start the Waynotice daemon")?;
+        let mut child = match mode {
+            DaemonMode::Standalone => Some(
+                Command::new(env::current_exe()?)
+                    .arg("daemon")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .process_group(0)
+                    .spawn()
+                    .context("start the Waynotice OSD daemon")?,
+            ),
+            DaemonMode::Notifications => {
+                // The media change completed. Later key presses can apply their changes
+                // while systemd starts the notification daemon.
+                control_lock
+                    .unlock()
+                    .context("release the media control lock before starting Waynotice")?;
+                controls::command(
+                    "systemctl",
+                    &["--user", "--no-block", "start", "waynotice.service"],
+                )
+                .context("start waynotice.service for the media indicator")?;
+                None
+            }
+        };
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline {
-            if send()? {
-                return Ok(());
+            match mode {
+                DaemonMode::Standalone if send()? => return Ok(()),
+                DaemonMode::Standalone => {}
+                DaemonMode::Notifications => match control_lock.try_lock() {
+                    Ok(()) => {
+                        // Send while holding the lock so another key cannot change the
+                        // backend between the generation check and the OSD update.
+                        if media_generation(&control_lock)? != generation || send()? {
+                            return Ok(());
+                        }
+                        control_lock.unlock().context(
+                            "release the media control lock while waiting for Waynotice",
+                        )?;
+                    }
+                    Err(TryLockError::WouldBlock) => {}
+                    Err(TryLockError::Error(error)) => {
+                        return Err(error).context("check for a newer Waynotice media change");
+                    }
+                },
             }
-            if let Some(status) = child.try_wait()? {
-                ensure!(status.success(), "Waynotice daemon exited with {status}");
+
+            if let Some(child) = &mut child
+                && let Some(status) = child.try_wait()?
+            {
+                ensure!(
+                    status.success(),
+                    "Waynotice OSD daemon exited with {status}"
+                );
             }
             thread::sleep(Duration::from_millis(25));
         }
-        bail!("the Waynotice daemon did not become ready")
+        match mode {
+            DaemonMode::Standalone => bail!("the Waynotice OSD daemon did not become ready"),
+            DaemonMode::Notifications => {
+                bail!(
+                    "waynotice.service did not become ready for this Wayland session; see systemctl --user status waynotice.service"
+                )
+            }
+        }
+    }
+}
+
+fn record_media_change(lock: &File) -> Result<u64> {
+    let generation = media_generation(lock)?.wrapping_add(1);
+    lock.write_all_at(&generation.to_le_bytes(), 0)
+        .context("record the latest Waynotice media change")?;
+    Ok(generation)
+}
+
+fn media_generation(lock: &File) -> Result<u64> {
+    let mut bytes = [0; 8];
+    match lock.read_exact_at(&mut bytes, 0) {
+        Ok(()) => Ok(u64::from_le_bytes(bytes)),
+        // Older builds left the lock file empty.
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(0),
+        Err(error) => Err(error).context("read the Waynotice media generation"),
     }
 }
 
@@ -211,33 +297,65 @@ fn socket_identity(path: &Path) -> Result<(u64, u64)> {
 
 pub struct Claim {
     lock: File,
-    path: PathBuf,
+    base: PathBuf,
     display: DisplaySocket,
 }
 
 impl Claim {
-    pub fn listen(self) -> Result<Server> {
+    pub fn listen(self, mode: DaemonMode) -> Result<Server> {
         self.display.verify()?;
-        remove_socket(&self.path)?;
-        let socket = UnixDatagram::bind(&self.path).context("bind the Waynotice daemon socket")?;
-        let server = Server {
+        let mut listener = Listener::bind(DaemonMode::Standalone.socket_path(&self.base))?;
+        if mode == DaemonMode::Notifications {
+            let path = mode.socket_path(&self.base);
+            remove_socket(&path)?;
+            // Both names deliver to one queue and preserve the order of mixed media commands.
+            fs::hard_link(&listener.path, &path).context("publish the notification-mode socket")?;
+            listener.managed_path = Some(path);
+        }
+        Ok(Server {
+            listener,
             _lock: self.lock,
-            socket,
-            path: self.path,
-        };
-        server.socket.set_nonblocking(true)?;
-        Ok(server)
+        })
     }
 }
 
 pub struct Server {
+    // Drop both filesystem names before releasing the display lock.
+    listener: Listener,
     _lock: File,
-    pub socket: UnixDatagram,
-    path: PathBuf,
 }
 
-impl Drop for Server {
+impl Server {
+    pub fn socket(&self) -> &UnixDatagram {
+        &self.listener.socket
+    }
+}
+
+struct Listener {
+    socket: UnixDatagram,
+    path: PathBuf,
+    managed_path: Option<PathBuf>,
+}
+
+impl Listener {
+    fn bind(path: PathBuf) -> Result<Self> {
+        remove_socket(&path)?;
+        let socket = UnixDatagram::bind(&path).context("bind the Waynotice daemon socket")?;
+        let listener = Self {
+            socket,
+            path,
+            managed_path: None,
+        };
+        listener.socket.set_nonblocking(true)?;
+        Ok(listener)
+    }
+}
+
+impl Drop for Listener {
     fn drop(&mut self) {
+        if let Some(path) = &self.managed_path {
+            let _ = remove_socket(path);
+        }
         let _ = remove_socket(&self.path);
     }
 }
@@ -281,6 +399,107 @@ mod tests {
         let count = abstract_listener.recv(&mut payload)?;
         assert_eq!(&payload[..count], b"READY=1");
         assert!(send_readiness(OsStr::new("relative/path")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn media_generation_changes_across_lock_holders() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("speaker-lock");
+        let open = || {
+            OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(&path)
+        };
+        let first = open()?;
+        first.lock()?;
+        assert_eq!(media_generation(&first)?, 0);
+        let earlier = record_media_change(&first)?;
+        first.unlock()?;
+
+        let second = open()?;
+        second.lock()?;
+        let latest = record_media_change(&second)?;
+        assert_ne!(earlier, latest);
+        second.unlock()?;
+
+        first.lock()?;
+        assert_eq!(media_generation(&first)?, latest);
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_full_daemon_owns_the_notification_mode_socket() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("wayland-test");
+        let _compositor = UnixListener::bind(&path)?;
+        let session = Session {
+            base: directory.path().join("waynotice"),
+            display: DisplaySocket {
+                identity: socket_identity(&path)?,
+                path,
+            },
+        };
+        let managed_path = DaemonMode::Notifications.socket_path(&session.base);
+        let shared_path = DaemonMode::Standalone.socket_path(&session.base);
+        let notifier = UnixDatagram::unbound()?;
+
+        let standalone = session
+            .claim()?
+            .context("claim standalone session")?
+            .listen(DaemonMode::Standalone)?;
+        assert_eq!(
+            notifier.send_to(b"test", &managed_path).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        assert!(session.claim()?.is_none());
+        drop(standalone);
+
+        fs::write(&managed_path, b"user file")?;
+        assert!(
+            session
+                .claim()?
+                .context("claim full session")?
+                .listen(DaemonMode::Notifications)
+                .is_err()
+        );
+        assert!(!shared_path.exists());
+        assert_eq!(fs::read(&managed_path)?, b"user file");
+        fs::remove_file(&managed_path)?;
+
+        let combined = session
+            .claim()?
+            .context("claim full session")?
+            .listen(DaemonMode::Notifications)?;
+        notifier.send_to(b"old", &shared_path)?;
+        notifier.send_to(b"new", &managed_path)?;
+        notifier.send_to(b"end", &shared_path)?;
+        let mut buffer = [0; 3];
+        for expected in [b"old", b"new", b"end"] {
+            assert_eq!(combined.socket().recv(&mut buffer)?, 3);
+            assert_eq!(&buffer, expected);
+        }
+
+        let stale_path = directory.path().join("stale.sock");
+        fs::hard_link(&managed_path, &stale_path)?;
+        drop(combined);
+        assert!(!shared_path.exists());
+        assert!(!managed_path.exists());
+        fs::rename(&stale_path, &managed_path)?;
+        let _standalone = session
+            .claim()?
+            .context("claim standalone session")?
+            .listen(DaemonMode::Standalone)?;
+        assert_eq!(
+            notifier
+                .send_to(b"stale", &managed_path)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::ConnectionRefused
+        );
         Ok(())
     }
 

@@ -6,6 +6,7 @@ use std::{
 };
 
 const MAX_ACTIVE: usize = 128;
+const ACTION_CLOSE_GRACE: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -229,6 +230,7 @@ struct Pending {
     entry: Entry,
     deadline: Option<Instant>,
     popup: bool,
+    dismiss_after_action: bool,
 }
 
 impl Pending {
@@ -306,6 +308,7 @@ impl Center {
             entry,
             deadline: policy.timeout.and_then(|timeout| now.checked_add(timeout)),
             popup: !self.dnd && policy.visibility == Visibility::Popup,
+            dismiss_after_action: false,
         }));
         (id, events)
     }
@@ -385,29 +388,57 @@ impl Center {
         self.active.remove(index)?.close(reason)
     }
 
-    pub(crate) fn invoke(&mut self, id: u32, action_key: &str) -> Vec<Event> {
-        let Some(entry) = self.visible().find(|entry| {
+    pub(crate) fn invoke(&mut self, id: u32, action_key: &str, now: Instant) -> Vec<Event> {
+        if !self
+            .visible()
+            .any(|entry| entry.id == id && entry.can_invoke_actions())
+        {
+            return Vec::new();
+        }
+        self.invoke_live(id, action_key, now)
+    }
+
+    pub(crate) fn has_history_default(&self, id: u32) -> bool {
+        self.live_action(id, "default").is_some()
+    }
+
+    pub(crate) fn invoke_history_default(&mut self, id: u32, now: Instant) -> Vec<Event> {
+        if !self.history.iter().any(|entry| entry.id == id) {
+            return Vec::new();
+        }
+        self.invoke_live(id, "default", now)
+    }
+
+    fn live_action(&self, id: u32, action_key: &str) -> Option<usize> {
+        self.active.iter().position(|pending| {
+            let entry = &pending.entry;
             entry.id == id
+                && !pending.dismiss_after_action
                 && entry.can_invoke_actions()
                 && entry
                     .notification
                     .actions
                     .iter()
                     .any(|action| action.key == action_key)
-        }) else {
+        })
+    }
+
+    fn invoke_live(&mut self, id: u32, action_key: &str, now: Instant) -> Vec<Event> {
+        let Some(index) = self.live_action(id, action_key) else {
             return Vec::new();
         };
-        let invoked = Event::ActionInvoked {
-            sender: entry.notification.sender.clone(),
+        let pending = &mut self.active[index];
+        if !pending.entry.notification.resident {
+            // Give action callbacks time to close their notification themselves.
+            pending.popup = false;
+            pending.dismiss_after_action = true;
+            pending.deadline = Some(now + ACTION_CLOSE_GRACE);
+        }
+        vec![Event::ActionInvoked {
+            sender: pending.entry.notification.sender.clone(),
             id,
             key: action_key.to_owned(),
-        };
-        if entry.notification.resident {
-            return vec![invoked];
-        }
-        let mut events = vec![invoked];
-        events.extend(self.dismiss(id));
-        events
+        }]
     }
 
     pub(crate) fn restore(&mut self, id: u32, now: Instant) -> Vec<Event> {
@@ -415,12 +446,12 @@ impl Center {
         if self.dnd {
             return events;
         }
-        if let Some(index) = self
-            .active
-            .iter()
-            .position(|pending| pending.popup && pending.entry.id == id)
-        {
-            if let Some(pending) = self.active.remove(index) {
+        if let Some(index) = self.active.iter().position(|pending| {
+            pending.entry.id == id && (pending.popup || pending.dismiss_after_action)
+        }) {
+            if !self.active[index].dismiss_after_action
+                && let Some(pending) = self.active.remove(index)
+            {
                 self.active.push_front(pending);
             }
             return events;
@@ -431,6 +462,7 @@ impl Center {
                 entry,
                 deadline,
                 popup: true,
+                dismiss_after_action: false,
             }));
         }
         events
@@ -441,7 +473,12 @@ impl Center {
         self.active.retain(|pending| {
             let expired = pending.deadline.is_some_and(|deadline| deadline <= now);
             if expired {
-                events.extend(pending.close(CloseReason::Expired));
+                let reason = if pending.dismiss_after_action {
+                    CloseReason::Dismissed
+                } else {
+                    CloseReason::Expired
+                };
+                events.extend(pending.close(reason));
             }
             !expired
         });
@@ -763,37 +800,71 @@ mod tests {
                 .is_empty()
         );
         assert!(!center.visible().next().unwrap().can_invoke_actions());
-        assert!(center.invoke(before, "default").is_empty());
+        assert!(center.invoke(before, "default", now).is_empty());
         assert!(center.dismiss(before).is_empty());
         assert_eq!(center.visible().count(), 0);
 
         let live = center.notify(request(":1.1"), now).0;
-        assert!(center.invoke(live, "unknown").is_empty());
+        assert!(center.invoke(live, "unknown", now).is_empty());
         assert_eq!(
-            center.invoke(live, "default"),
-            [
-                Event::ActionInvoked {
-                    sender: ":1.1".to_owned(),
-                    id: live,
-                    key: "default".to_owned()
-                },
-                closed(":1.1", live, CloseReason::Dismissed),
-            ]
+            center.invoke(live, "default", now),
+            [Event::ActionInvoked {
+                sender: ":1.1".to_owned(),
+                id: live,
+                key: "default".to_owned()
+            }]
+        );
+        assert_eq!(center.visible().count(), 0);
+        assert!(center.restore(live, now).is_empty());
+        assert_eq!(center.visible().count(), 0);
+        assert!(center.expire(now).is_empty());
+        assert_eq!(
+            center.expire(now + ACTION_CLOSE_GRACE),
+            [closed(":1.1", live, CloseReason::Dismissed)]
         );
     }
 
     #[test]
+    fn history_default_action_works_during_dnd_and_cannot_be_replayed() {
+        let now = Instant::now();
+        let mut center = Center::new(Settings::default());
+        center.set_dnd(true);
+        let (id, _) = center.notify(request(":1.1"), now);
+        assert!(center.visible().next().is_none());
+        assert!(center.has_history_default(id));
+        assert!(center.invoke(id, "default", now).is_empty());
+        assert_eq!(
+            center.invoke_history_default(id, now),
+            [Event::ActionInvoked {
+                sender: ":1.1".into(),
+                id,
+                key: "default".into()
+            }],
+        );
+        assert!(!center.has_history_default(id));
+        assert!(center.invoke_history_default(id, now).is_empty());
+        assert!(center.close(":1.2", id).is_empty());
+        assert_eq!(
+            center.close(":1.1", id),
+            [closed(":1.1", id, CloseReason::ClosedByCall)]
+        );
+        assert!(center.expire(now + ACTION_CLOSE_GRACE).is_empty());
+        assert_eq!(center.history().count(), 1);
+    }
+
+    #[test]
     fn resident_action_keeps_the_notification_live() {
+        let now = Instant::now();
         let mut center = Center::new(Settings::default());
         let (id, _) = center.notify(
             Request {
                 resident: true,
                 ..request(":1.1")
             },
-            Instant::now(),
+            now,
         );
         assert_eq!(
-            center.invoke(id, "default"),
+            center.invoke(id, "default", now),
             [Event::ActionInvoked {
                 sender: ":1.1".to_owned(),
                 id,
