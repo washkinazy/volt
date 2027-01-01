@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.2](https://github.com/washkinazy/volt/compare/v1.3.1...v1.3.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* complete local development and uninstall workflow ([#21](https://github.com/washkinazy/volt/issues/21)) ([2ee4e5c](https://github.com/washkinazy/volt/commit/2ee4e5c705933bfbca511ae8a43c4e425f905957))
+
 ## [1.3.1](https://github.com/washkinazy/volt/compare/v1.3.0...v1.3.1) (2026-12-31)
 
 
