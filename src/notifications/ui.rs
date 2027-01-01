@@ -158,19 +158,6 @@ impl History {
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, SPACING);
         set_margins(&content, PADDING);
-        let title = text_label("Notification history", 1);
-        title.add_css_class("title-3");
-        let close = gtk::Button::from_icon_name("window-close-symbolic");
-        close.add_css_class("flat");
-        close.set_tooltip_text(Some("Close history"));
-        close.connect_clicked({
-            let on_event = on_event.clone();
-            move |_| on_event(Event::CloseHistory)
-        });
-        let header = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
-        header.append(&title);
-        header.append(&close);
-        content.append(&header);
 
         let dnd_label = text_label("Do not disturb", 1);
         let switch = gtk::Switch::new();

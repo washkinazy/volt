@@ -50,7 +50,7 @@ pub(super) struct Tray {
 
 pub(super) fn start(
     connection: &gio::DBusConnection,
-    open_history: impl Fn() + 'static,
+    toggle_history: impl Fn() + 'static,
     toggle_dnd: impl Fn() + 'static,
 ) -> Result<Tray> {
     let node = gio::DBusNodeInfo::for_xml(XML).context("parse tray interfaces")?;
@@ -67,7 +67,7 @@ pub(super) fn start(
         })
         .method_call(move |_, _, _, _, method, _, invocation| {
             match method {
-                "Activate" => open_history(),
+                "Activate" => toggle_history(),
                 "ContextMenu" => toggle_dnd(),
                 "SecondaryActivate" | "Scroll" => {}
                 _ => {
