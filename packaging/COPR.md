@@ -1,19 +1,19 @@
 # Releases and COPR
 
 Release Please updates `VERSION`, Cargo metadata, the release manifest, and
-`packaging/volt.spec`. Once the generated release PR merges, Actions queues
-its `vX.Y.Z` tag for an SCM build in `washkinazy/vShell`. COPR builds from the
-tag using rpkg. Networking is requested for that build to fetch locked crates.
+`packaging/volt.spec`. The release workflow submits new `vX.Y.Z` tags to COPR
+when `COPR_PUBLISH_ENABLED` is set to `true`. COPR builds tagged sources using
+rpkg with network access to fetch locked crates.
 
-The repository needs the existing `RELEASE_PLEASE_TOKEN` and a `COPR_CONFIG`
-Actions secret containing the COPR API client configuration for an account with
-permission to build in `washkinazy/vShell`. The workflow uses a private file for
-these credentials and removes it on exit.
+Before enabling publishing, update the workflow to point at an active COPR
+project. The repository needs the existing `RELEASE_PLEASE_TOKEN` and a
+`COPR_CONFIG` Actions secret for an account with build access to that project.
+The workflow uses a private file for the COPR credentials and removes it on exit.
 
 Cargo, code, and packaging changes run the Fedora build matrix, including RPM
 build and package tests. Generated version-only PRs still validate release
 metadata. Markdown-only changes use the fast check and skip release automation.
 
-For a rebuild, run **Actions → Build COPR release** from main and enter an
-existing release tag that includes this packaging. Actions confirms submission.
-Check the COPR build for completion and published artifacts.
+With publishing enabled, run **Actions → Build COPR release** from main and
+enter an existing release tag that includes this packaging. Check the COPR
+build for completion and published artifacts.

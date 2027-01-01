@@ -115,11 +115,30 @@ jobs:
           install_home=$(mktemp -d "$RUNNER_TEMP/install.XXXXXX")
           export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
           export HOME="$install_home"
-          export XDG_DATA_HOME="$install_home/.local/share"
+          export XDG_CONFIG_HOME="$install_home/user config"
+          export XDG_DATA_HOME="$install_home/user data"
+          examples="$XDG_DATA_HOME/$package/examples"
+          config="$XDG_CONFIG_HOME/$package"
           just install
           test "$("$HOME/.local/bin/$package" --version)" = "$package $(cat VERSION)"
+          cmp config.example.toml "$examples/config.example.toml"
+          cmp themes/nord.toml "$examples/themes/nord.toml"
+          test ! -e "$config"
+
+          # A customized legacy config can still reference the seeded theme.
+          install -Dm644 themes/nord.toml "$config/themes/nord.toml"
+          printf 'theme = "themes/nord.toml"\n' > "$install_home/custom.toml"
+          cp "$install_home/custom.toml" "$config/config.toml"
           just uninstall
           test ! -e "$HOME/.local/bin/$package"
+          test ! -e "$XDG_DATA_HOME/$package"
+          cmp "$install_home/custom.toml" "$config/config.toml"
+          cmp themes/nord.toml "$config/themes/nord.toml"
+
+          # Removing the last user setting lets uninstall clear an orphaned seed.
+          rm "$config/config.toml"
+          just uninstall
+          test ! -e "$config"
       - name: Check package version
         run: python3 scripts/check-version.py
       - name: Build and test RPM with a fresh Cargo cache
