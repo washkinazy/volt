@@ -1,4 +1,4 @@
-use std::{collections::HashMap, rc::Rc};
+use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 use gtk::{
     gdk,
@@ -141,6 +141,17 @@ impl History {
             move |_| {
                 on_event(Event::CloseHistory);
                 glib::Propagation::Stop
+            }
+        });
+
+        window.connect_is_active_notify({
+            let on_event = on_event.clone();
+            let was_active = Cell::new(false);
+            move |window| {
+                let active = window.is_active();
+                if was_active.replace(active) && !active && window.is_visible() {
+                    on_event(Event::CloseHistory);
+                }
             }
         });
 

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <defs>
+    <mask id="slash-gap">
+      <path fill="#fff" d="M0 0h24v24H0z"/>
+      <path stroke="#000" stroke-width="4.4" d="m2 2 20 20"/>
+    </mask>
+  </defs>
+  <path fill="#fff" mask="url(#slash-gap)" d="M12 2a1.5 1.5 0 0 1 1.5 1.5v.7a6.5 6.5 0 0 1 5 6.3v3.15l2.15 3.48A1.2 1.2 0 0 1 19.63 19H4.37a1.2 1.2 0 0 1-1.02-1.87l2.15-3.48V10.5a6.5 6.5 0 0 1 5-6.3v-.7A1.5 1.5 0 0 1 12 2ZM9.4 20h5.2a2.65 2.65 0 0 1-5.2 0Z"/>
+  <path stroke="#fff" stroke-linecap="round" stroke-width="2.2" d="m3 3 18 18"/>
+</svg>

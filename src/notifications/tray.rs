@@ -272,14 +272,6 @@ fn log_watcher_error(error: &gtk::glib::Error) {
     }
 }
 
-fn icon_name(dnd: bool) -> &'static str {
-    if dnd {
-        "notifications-disabled-symbolic"
-    } else {
-        "preferences-system-notifications-symbolic"
-    }
-}
-
 fn item_property(property: &str, dnd: bool, menu_path: &ObjectPath) -> Variant {
     match property {
         "Category" => "Communications".to_variant(),
@@ -287,11 +279,11 @@ fn item_property(property: &str, dnd: bool, menu_path: &ObjectPath) -> Variant {
         "Title" => "Waynotice".to_variant(),
         "Status" => "Active".to_variant(),
         "WindowId" => 0_i32.to_variant(),
-        "IconName" => icon_name(dnd).to_variant(),
-        "IconPixmap" => vec![icon_pixmap(dnd)].to_variant(),
+        "IconName" => "".to_variant(),
+        "IconPixmap" => icon_pixmaps(dnd).to_variant(),
         "ToolTip" => (
-            icon_name(dnd),
-            Vec::<(i32, i32, Vec<u8>)>::new(),
+            "",
+            icon_pixmaps(dnd),
             "Waynotice",
             if dnd {
                 "Do Not Disturb is on"
@@ -306,42 +298,35 @@ fn item_property(property: &str, dnd: bool, menu_path: &ObjectPath) -> Variant {
     }
 }
 
-// Supply a self-contained ARGB icon for hosts whose icon theme lacks the bell.
-fn icon_pixmap(dnd: bool) -> (i32, i32, Vec<u8>) {
-    const BELL: [&[u8; 16]; 16] = [
-        b"................",
-        b".......##.......",
-        b"......####......",
-        b".....#++++#.....",
-        b"....#++++++#....",
-        b"....#++++++#....",
-        b"....#++++++#....",
-        b"....#++++++#....",
-        b"....#++++++#....",
-        b"...#++++++++#...",
-        b"..#++++++++++#..",
-        b"..############..",
-        b"......#++#......",
-        b".......##.......",
-        b"................",
-        b"................",
-    ];
-    let mut pixels = Vec::with_capacity(16 * 16 * 4);
-    for (y, row) in BELL.iter().enumerate() {
-        for (x, pixel) in row.iter().enumerate() {
-            let color = if dnd && (2..14).contains(&x) && x.abs_diff(y) <= 1 {
-                [255, 201, 53, 45]
-            } else {
-                match pixel {
-                    b'#' => [255, 36, 42, 51],
-                    b'+' => [255, 234, 240, 246],
-                    _ => [0; 4],
-                }
-            };
-            pixels.extend(color);
-        }
+// The panel displays these bundled ARGB icons directly, independent of its icon theme.
+fn icon_pixmaps(dnd: bool) -> Vec<(i32, i32, Vec<u8>)> {
+    macro_rules! bell_assets {
+        ($name:literal) => {
+            [
+                (
+                    18,
+                    include_bytes!(concat!("../../assets/tray/", $name, "-18.argb")).as_slice(),
+                ),
+                (
+                    32,
+                    include_bytes!(concat!("../../assets/tray/", $name, "-32.argb")).as_slice(),
+                ),
+                (
+                    48,
+                    include_bytes!(concat!("../../assets/tray/", $name, "-48.argb")).as_slice(),
+                ),
+            ]
+        };
     }
-    (16, 16, pixels)
+    let assets = if dnd {
+        bell_assets!("bell-muted")
+    } else {
+        bell_assets!("bell")
+    };
+    assets
+        .into_iter()
+        .map(|(size, bytes)| (size, size, bytes.to_vec()))
+        .collect()
 }
 
 fn menu_property(property: &str) -> Variant {
@@ -447,6 +432,32 @@ fn menu_call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_tray_states_export_distinct_white_glyphs_without_theme_lookup() {
+        let menu = ObjectPath::try_from(MENU_PATH).unwrap();
+        let mut variants = Vec::new();
+        for dnd in [false, true] {
+            assert_eq!(item_property("IconName", dnd, &menu).str(), Some(""));
+            let icons = item_property("IconPixmap", dnd, &menu)
+                .get::<Vec<(i32, i32, Vec<u8>)>>()
+                .unwrap();
+            for (width, height, argb) in &icons {
+                assert_eq!(argb.len(), (*width * *height * 4) as usize);
+                let (pixels, remainder) = argb.as_chunks::<4>();
+                assert!(remainder.is_empty());
+                assert!(pixels.contains(&[255; 4]));
+                assert!(
+                    pixels
+                        .iter()
+                        .filter(|pixel| pixel[0] != 0)
+                        .all(|pixel| pixel[1..] == [255; 3])
+                );
+            }
+            variants.push(icons);
+        }
+        assert_ne!(variants[0], variants[1]);
+    }
 
     #[test]
     fn menu_layout_exports_the_checked_dnd_action() {
