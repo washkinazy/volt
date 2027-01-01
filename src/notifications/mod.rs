@@ -273,11 +273,9 @@ fn handle_ui(state: &State, event: ui::Event) {
     let events = match event {
         ui::Event::Invoke { id, action } => state.borrow_mut().center.invoke(id, &action),
         ui::Event::Dismiss(id) => state.borrow_mut().center.dismiss(id),
-        ui::Event::Restore(id) => {
-            let mut controller = state.borrow_mut();
-            let events = controller.center.restore(id, Instant::now());
-            controller.ui.hide_history();
-            events
+        ui::Event::ClearHistory => {
+            state.borrow_mut().center.clear_history();
+            Vec::new()
         }
         ui::Event::SetDnd(enabled) => return change_dnd(state, enabled),
         ui::Event::CloseHistory => {

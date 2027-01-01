@@ -34,11 +34,13 @@ and low urgency to two seconds. Both respect an explicit app timeout.
 Critical notifications default to two seconds even when an app requests
 another timeout.
 
-Click the Waynotice bell in Rail to open the last 50 notifications, grouped
-by app. Click outside the panel or press Escape to close it. History lasts for
-the current daemon session. Choose **Show again**
-to redisplay an entry. The bell menu and history panel both control
-**Do not disturb**. DND hides current and incoming app popups, including
+Left-click the Waynotice bell in Rail to open the last 50 notifications,
+grouped by app. Use **Clear** at the bottom to empty the history. The panel
+stays open when the pointer moves away. Click outside the panel or press
+Escape to dismiss it. History lasts for the current daemon session.
+
+Right-click the bell to toggle **Do not disturb**. The history panel also has
+a DND switch. DND hides current and incoming app popups, including
 critical ones, and leaves their history available. App popups received during
 DND stay in history when you turn it off. Apps can mark notifications as
 transient to skip history. Volume, mute, brightness, and keyboard locks

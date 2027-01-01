@@ -482,6 +482,10 @@ impl Center {
         self.history.iter()
     }
 
+    pub(crate) fn clear_history(&mut self) {
+        self.history.clear();
+    }
+
     pub(crate) fn latest_history_id(&self) -> Option<u32> {
         self.history.front().map(|entry| entry.id)
     }
@@ -553,6 +557,24 @@ mod tests {
             id,
             reason,
         }
+    }
+
+    #[test]
+    fn clearing_history_keeps_active_notifications_and_dnd_state() {
+        let now = Instant::now();
+        let mut center = Center::new(Settings::default());
+        let (first, _) = center.notify(request(":1.1"), now);
+        assert_eq!(center.visible().count(), 1);
+        center.set_dnd(true);
+        center.notify(request(":1.2"), now);
+        assert_eq!(center.history().count(), 2);
+        center.clear_history();
+        assert!(center.dnd());
+        assert!(center.history().next().is_none());
+        assert!(center.visible().next().is_none());
+        assert_eq!(center.close(":1.1", first).len(), 1);
+        center.notify(request(":1.2"), now);
+        assert_eq!(center.history().count(), 1);
     }
 
     #[test]
