@@ -3,7 +3,7 @@ use std::{collections::HashMap, rc::Rc};
 use gtk::{
     gdk,
     gdk_pixbuf::{Colorspace, InterpType, Pixbuf},
-    glib, pango,
+    gio, glib, pango,
     prelude::*,
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -121,6 +121,7 @@ impl Drop for Ui {
 struct History {
     window: gtk::Window,
     catchers: Vec<gtk::Window>,
+    monitor_watch: Option<(gio::ListModel, glib::SignalHandlerId)>,
     list: gtk::Box,
     clear: gtk::Button,
     switch: gtk::Switch,
@@ -130,7 +131,19 @@ struct History {
 
 impl History {
     fn new(on_event: &EventHandler, dnd: bool) -> Self {
-        let catchers = history_catchers(on_event);
+        let (catchers, monitor_watch) = gdk::Display::default().map_or_else(
+            || (Vec::new(), None),
+            |display| {
+                let monitors = display.monitors();
+                let catchers = history_catchers(&monitors, on_event);
+                let on_event = on_event.clone();
+                // Reopening history rebuilds the catcher stack for the new outputs.
+                let handler = monitors.connect_items_changed(move |_, _, _, _| {
+                    on_event(Event::CloseHistory);
+                });
+                (catchers, Some((monitors, handler)))
+            },
+        );
         let window = layer_window(
             "waynotice-history",
             "Notification history",
@@ -194,6 +207,7 @@ impl History {
         Self {
             window,
             catchers,
+            monitor_watch,
             list,
             clear,
             switch,
@@ -251,6 +265,9 @@ impl History {
 
 impl Drop for History {
     fn drop(&mut self) {
+        if let Some((monitors, handler)) = self.monitor_watch.take() {
+            monitors.disconnect(handler);
+        }
         self.window.destroy();
         for catcher in &self.catchers {
             catcher.destroy();
@@ -258,11 +275,7 @@ impl Drop for History {
     }
 }
 
-fn history_catchers(on_event: &EventHandler) -> Vec<gtk::Window> {
-    let Some(display) = gdk::Display::default() else {
-        return Vec::new();
-    };
-    let monitors = display.monitors();
+fn history_catchers(monitors: &gio::ListModel, on_event: &EventHandler) -> Vec<gtk::Window> {
     let transparent = gtk::CssProvider::new();
     transparent.load_from_data(
         ".waynotice-outside { background: transparent; box-shadow: none; border: none; }",
