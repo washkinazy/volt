@@ -87,9 +87,8 @@ cargo build --workspace --locked --offline
 cargo doc --workspace --no-deps --locked --offline
 ```
 
-- Report missing tools, unavailable dependencies, and blocked checks. Run
-  `cargo audit --deny unsound --deny yanked` after dependency updates. Keep
-  RustSec auditing in CI.
+- Report missing tools, unavailable dependencies, and blocked checks.
+  Dependabot handles dependency advisory updates.
 - Use fixtures to check backend parsing, input LED transitions, and IPC.
   Smoke-test rendering and dismissal on an isolated compositor. Use synthetic
   controls so tests preserve live audio and brightness.

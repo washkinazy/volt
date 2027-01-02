@@ -39,9 +39,10 @@ Left-click the Waynotice bell in Rail to open or close history. It shows the
 last 50 notifications, grouped by app. Use **Clear** at the bottom to empty
 the history. The panel stays open when the pointer moves away. Click outside
 the panel or press Escape to dismiss it. The outside click is used for dismissal.
-History lasts for the current daemon session. Choose an entry to open its
-default action while it is active or launch its installed application when
-Waynotice can identify it.
+History lasts for the current daemon session. Choose an entry to run its
+default action while it is active. Waynotice offers to launch an installed
+app from history when it verified that the notification sender owned that
+app's matching D-Bus name. Other history entries stay readable.
 
 Right-click the bell to toggle **Do not disturb**. The history panel also has
 a DND switch. DND hides current and incoming app popups, including
@@ -58,6 +59,9 @@ waynotice notifications restore
 waynotice notifications reload
 waynotice dnd toggle
 ```
+
+Run these controls from the notification daemon's desktop session. They use a
+private socket in the session's runtime directory.
 
 To change notification behavior, copy the bundled
 `notifications.example.toml` to
@@ -84,6 +88,12 @@ For a standalone OSD alongside another notification daemon, start
 `waynotice daemon` at login to see keyboard lock changes. Omit the
 `--notifications` flag from the media bindings to start the standalone OSD
 on demand. Run `waynotice --help` to see all commands.
+
+Waynotice runs one OSD daemon per Wayland display. Starting a second standalone
+daemon leaves the existing instance running. To switch modes on that display,
+stop the existing daemon before starting the notification service. The
+notification service also requires ownership of the session's notification
+bus name.
 
 Merge these keys into your existing `binds` block. The example uses a local
 install. For the Fedora RPM, use `/usr/bin/waynotice`.

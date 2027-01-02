@@ -222,7 +222,7 @@ fn item_property(property: &str, dnd: bool, menu_path: &ObjectPath) -> Variant {
     }
 }
 
-// The panel displays these bundled ARGB icons directly, independent of its icon theme.
+// The panel displays these bundled ARGB icons directly. See assets/tray/README.md.
 fn icon_pixmaps(dnd: bool) -> Vec<(i32, i32, Vec<u8>)> {
     macro_rules! bell_assets {
         ($name:literal) => {

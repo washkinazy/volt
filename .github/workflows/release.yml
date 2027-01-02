@@ -2,40 +2,23 @@ name: Release
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: release-main
+  group: release-main-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  classify:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    outputs:
-      markdown: ${{ steps.diff.outputs.markdown }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Check for Markdown-only push
-        id: diff
-        env:
-          BASE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          markdown=false
-          if [ -n "$BASE_SHA" ]; then
-            markdown=$(python3 scripts/release-only.py "$BASE_SHA" "$HEAD_SHA" --markdown-only --push)
-          fi
-          echo "markdown=$markdown" >> "$GITHUB_OUTPUT"
   release:
-    needs: classify
-    if: needs.classify.outputs.markdown != 'true'
+    if: github.ref == 'refs/heads/main'
     outputs:
       created: ${{ steps.release.outputs.release_created }}
       tag: ${{ steps.release.outputs.tag_name }}
+      merge_failed_pr: ${{ steps.auto-merge.outcome == 'failure' && steps.auto-merge.outputs.number || '' }}
+      merge_head: ${{ steps.auto-merge.outputs.head }}
     runs-on: ubuntu-latest
     steps:
       - name: Check release credentials
@@ -52,11 +35,30 @@ jobs:
         with:
           persist-credentials: false
       - name: Enable auto-merge for the generated version PR
+        id: auto-merge
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           GH_REPO: ${{ github.repository }}
           GH_REPO_OWNER_ID: ${{ github.event.repository.owner.id }}
         run: python3 scripts/auto-merge-release.py
+  notify-merge:
+    needs: release
+    if: failure() && github.ref == 'refs/heads/main' && needs.release.outputs.merge_failed_pr != ''
+    permissions:
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Notify the owner about the release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.release.outputs.merge_failed_pr }}
+          PR_HEAD: ${{ needs.release.outputs.merge_head }}
+        run: python3 scripts/auto-merge-checked.py --notify-release
   copr:
     needs: release
     if: needs.release.outputs.created == 'true'
