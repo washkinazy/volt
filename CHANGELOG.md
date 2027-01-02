@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.7](https://github.com/washkinazy/waynotice/compare/v0.3.6...v0.3.7) (2027-01-02)
+
+
+### Bug Fixes
+
+* close notification history when displays change ([#43](https://github.com/washkinazy/waynotice/issues/43)) ([65b5d96](https://github.com/washkinazy/waynotice/commit/65b5d9648301242c0d49c372cbfc87d4811729ea))
+
 ## [0.3.6](https://github.com/washkinazy/waynotice/compare/v0.3.5...v0.3.6) (2027-01-02)
 
 
