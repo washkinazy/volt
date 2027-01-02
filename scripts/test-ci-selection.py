@@ -3,6 +3,7 @@
 
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -37,12 +38,12 @@ class SelectionTests(unittest.TestCase):
             )
         )
 
-    def test_markdown_fast_path_rejects_mixed_changes(self):
+    def test_documentation_fast_path_rejects_mixed_changes(self):
         for paths, expected in [
             (["README.md", "docs/nested/idle.md"], True),
             ([], False),
             ([""], False),
-            (["README.md", "docs/nested/example.toml"], False),
+            (["README.md", "docs/nested/example.toml"], True),
             (["old-code.sh", "docs/new-name.md"], False),
             (["README.md", ".github/workflows/check.yml"], False),
         ]:
@@ -55,13 +56,8 @@ class SelectionTests(unittest.TestCase):
                     selection, "changed_paths", return_value=paths
                 ) as changed_paths,
             ):
-                self.assertEqual(selection.markdown_only("base", "head"), expected)
+                self.assertEqual(selection.docs_only("base", "head"), expected)
                 changed_paths.assert_called_once_with("ancestor", "head")
-                changed_paths.reset_mock()
-                self.assertEqual(
-                    selection.markdown_only("base", "head", push=True), expected
-                )
-                changed_paths.assert_called_once_with("base", "head")
 
     def test_runtime_build_and_unknown_paths_require_build(self):
         for path in [
@@ -117,6 +113,23 @@ class SelectionTests(unittest.TestCase):
 
 
 class ReleaseMergeTests(unittest.TestCase):
+    def test_version_check_requires_a_matching_release_manifest(self):
+        spec = importlib.util.spec_from_file_location(
+            "check_version", Path(__file__).with_name("check-version.py")
+        )
+        check_version = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(check_version)
+
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / ".release-please-manifest.json"
+            manifest.write_text('{".": "0.2.0"}')
+            check_version.verify_manifest(manifest, "0.2.0")
+            with self.assertRaisesRegex(SystemExit, "VERSION and Release Please manifest differ"):
+                check_version.verify_manifest(manifest, "0.3.0")
+            manifest.write_text("invalid json")
+            with self.assertRaisesRegex(SystemExit, "Could not read the Release Please manifest"):
+                check_version.verify_manifest(manifest, "0.2.0")
+
     def test_only_generated_release_identity_is_eligible(self):
         import copy
 
@@ -171,11 +184,9 @@ class ReleaseMergeTests(unittest.TestCase):
             **os.environ,
             "CLASSIFY": "success",
             "WORKFLOWS": "success",
-            "AUDIT": "success",
-            "RELEASE": "success",
             "BUILD_REQUIRED": "true",
             "BUILD": "success",
-            "MARKDOWN_ONLY": "false",
+            "DOCS_ONLY": "false",
         }
 
         def passes(values):
@@ -188,25 +199,23 @@ class ReleaseMergeTests(unittest.TestCase):
 
         self.assertTrue(passes(env))
         self.assertTrue(passes({**env, "BUILD_REQUIRED": "false", "BUILD": "skipped"}))
-        for key in ["CLASSIFY", "WORKFLOWS", "AUDIT", "RELEASE", "BUILD"]:
+        for key in ["CLASSIFY", "WORKFLOWS", "BUILD"]:
             for value in ["failure", "cancelled", "skipped", ""]:
                 self.assertFalse(passes({**env, key: value}))
         self.assertFalse(passes({**env, "BUILD_REQUIRED": ""}))
-        markdown = {
+        docs = {
             **env,
-            "MARKDOWN_ONLY": "true",
+            "DOCS_ONLY": "true",
             "BUILD_REQUIRED": "false",
             "WORKFLOWS": "skipped",
-            "AUDIT": "skipped",
-            "RELEASE": "skipped",
             "BUILD": "skipped",
         }
-        self.assertTrue(passes(markdown))
-        self.assertFalse(passes({**markdown, "MARKDOWN_ONLY": ""}))
-        self.assertFalse(passes({**markdown, "BUILD_REQUIRED": "true"}))
-        for key in ["WORKFLOWS", "AUDIT", "RELEASE", "BUILD"]:
+        self.assertTrue(passes(docs))
+        self.assertFalse(passes({**docs, "DOCS_ONLY": ""}))
+        self.assertFalse(passes({**docs, "BUILD_REQUIRED": "true"}))
+        for key in ["WORKFLOWS", "BUILD"]:
             for value in ["failure", "cancelled", "success", ""]:
-                self.assertFalse(passes({**markdown, key: value}))
+                self.assertFalse(passes({**docs, key: value}))
 
 
 
@@ -217,8 +226,9 @@ class CheckedMergeTests(unittest.TestCase):
         )
         self.merge = importlib.util.module_from_spec(merge_spec)
         merge_spec.loader.exec_module(self.merge)
-        self.repo = {"id": 12, "owner": {"id": 34, "login": "owner"}}
+        self.repo = {"id": 12, "full_name": "owner/repo", "owner": {"id": 34, "login": "owner"}}
         self.pr = {
+            "number": 7,
             "state": "open",
             "draft": False,
             "user": {"id": 34, "login": "owner"},
@@ -319,6 +329,60 @@ class CheckedMergeTests(unittest.TestCase):
                 self.assertIsNone(
                     self.merge.event_head({**event, "workflow_run": {**run, **changes}})
                 )
+
+    def test_failed_ci_notifies_only_for_a_current_run_and_eligible_pr(self):
+        run = {
+            "id": 23,
+            "run_attempt": 1,
+            "name": "Check Rust",
+            "event": "pull_request",
+            "conclusion": "failure",
+            "head_repository": self.repo,
+            "head_branch": "feature",
+            "head_sha": "checked",
+            "html_url": "https://github.com/owner/repo/actions/runs/23",
+        }
+        event = {"repository": self.repo, "workflow_run": run}
+        with (
+            patch.object(self.merge, "gh_json") as github,
+            patch.object(self.merge, "notify_failure") as notify,
+        ):
+            github.side_effect = [run, [self.pr], {"headRefOid": "checked"}]
+            self.merge.notify(event)
+            notify.assert_called_once_with(self.repo, 7, "checked", "ci", run["html_url"])
+
+            notify.reset_mock()
+            github.side_effect = [{**run, "run_attempt": 2, "conclusion": "success"}]
+            self.merge.notify(event)
+            notify.assert_not_called()
+
+            github.side_effect = [run, [self.pr], {"headRefOid": "new-head"}]
+            self.merge.notify(event)
+            notify.assert_not_called()
+
+            github.reset_mock()
+            self.merge.notify({**event, "workflow_run": {**run, "head_repository": {"id": 99}}})
+            github.assert_not_called()
+
+    def test_failure_comments_mention_the_owner_and_deduplicate_retries(self):
+        url = "https://github.com/owner/repo/actions/runs/24"
+        marker = "<!-- auto-merge-failure:checked:merge -->"
+        with (
+            patch.object(self.merge.subprocess, "check_output", return_value="") as comments,
+            patch.object(self.merge.subprocess, "run") as post,
+        ):
+            self.merge.notify_failure(self.repo, 7, "checked", "merge", url)
+            post.assert_called_once()
+            args = post.call_args.args[0]
+            self.assertIn("repos/owner/repo/issues/7/comments", args)
+            self.assertIn("@owner", args[-1])
+            self.assertIn(url, args[-1])
+            self.assertIn(marker, args[-1])
+
+            post.reset_mock()
+            comments.return_value = marker
+            self.merge.notify_failure(self.repo, 7, "checked", "merge", url)
+            post.assert_not_called()
 
     def test_requires_successful_ci_and_no_pending_or_failed_checks(self):
         view = {"headRefOid": "checked", "statusCheckRollup": [self.ci]}

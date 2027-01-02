@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use std::{
+    cell::OnceCell,
     collections::VecDeque,
     rc::Rc,
     time::{Duration, Instant},
@@ -86,6 +87,7 @@ impl Default for Request {
 pub(crate) struct Entry {
     pub(crate) id: u32,
     pub(crate) notification: Rc<Request>,
+    pub(crate) verified_desktop_id: Rc<OnceCell<String>>,
     pub(crate) group: Option<String>,
     live: bool,
 }
@@ -295,6 +297,7 @@ impl Center {
         let mut entry = Entry {
             id,
             notification: Rc::new(request),
+            verified_desktop_id: Rc::default(),
             group,
             live: false,
         };
@@ -446,17 +449,22 @@ impl Center {
         if self.dnd {
             return events;
         }
-        if let Some(index) = self.active.iter().position(|pending| {
-            pending.entry.id == id && (pending.popup || pending.dismiss_after_action)
-        }) {
+        let history = self.history.iter().find(|entry| entry.id == id);
+        if let Some(index) = self
+            .active
+            .iter()
+            .position(|pending| pending.entry.id == id)
+        {
             if !self.active[index].dismiss_after_action
-                && let Some(pending) = self.active.remove(index)
+                && (self.active[index].popup || history.is_some())
+                && let Some(mut pending) = self.active.remove(index)
             {
+                pending.popup = true;
                 self.active.push_front(pending);
             }
             return events;
         }
-        if let Some(entry) = self.history.iter().find(|entry| entry.id == id).cloned() {
+        if let Some(entry) = history.cloned() {
             let deadline = now.checked_add(entry.notification.urgency.default_timeout());
             events.extend(self.push(Pending {
                 entry,
@@ -572,6 +580,31 @@ mod tests {
                 .expect("replacement popup")
                 .notification
                 .image
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn history_launch_verification_is_scoped_to_one_revision() {
+        let now = Instant::now();
+        let mut center = Center::new(Settings::default());
+        let (id, _) = center.notify(request(":1.1"), now);
+        let original = Rc::downgrade(&center.history().next().unwrap().verified_desktop_id);
+        center.notify(
+            Request {
+                replaces_id: id,
+                ..request(":1.1")
+            },
+            now,
+        );
+        assert!(original.upgrade().is_none());
+        assert!(
+            center
+                .history()
+                .next()
+                .unwrap()
+                .verified_desktop_id
+                .get()
                 .is_none()
         );
     }
@@ -822,6 +855,43 @@ mod tests {
             center.expire(now + ACTION_CLOSE_GRACE),
             [closed(":1.1", live, CloseReason::Dismissed)]
         );
+    }
+
+    #[test]
+    fn restore_promotes_a_live_notification_and_preserves_actions_and_close() {
+        let now = Instant::now();
+        let mut center = Center::new(Settings::default());
+        center.set_dnd(true);
+        let (id, _) = center.notify(
+            Request {
+                resident: true,
+                timeout_ms: 20_000,
+                ..request(":1.1")
+            },
+            now,
+        );
+        center.set_dnd(false);
+        assert!(center.visible().next().is_none());
+
+        let restored_at = now + Duration::from_secs(3);
+        assert!(center.restore(id, restored_at).is_empty());
+        assert_eq!(center.active.len(), 1);
+        assert_eq!(center.next_deadline(), Some(now + Duration::from_secs(20)));
+        assert_eq!(
+            center.invoke(id, "default", restored_at),
+            [Event::ActionInvoked {
+                sender: ":1.1".into(),
+                id,
+                key: "default".into(),
+            }]
+        );
+        assert_eq!(center.visible().next().unwrap().id, id);
+        assert_eq!(
+            center.close(":1.1", id),
+            [closed(":1.1", id, CloseReason::ClosedByCall)]
+        );
+        assert!(center.visible().next().is_none());
+        assert!(center.close(":1.1", id).is_empty());
     }
 
     #[test]

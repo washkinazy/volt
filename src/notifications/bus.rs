@@ -7,8 +7,6 @@ use super::model::{Action, Event, Image, Request, Urgency};
 
 pub(super) const NAME: &str = "org.freedesktop.Notifications";
 pub(super) const PATH: &str = "/org/freedesktop/Notifications";
-pub(super) const CONTROL: &str = "io.github.washkinazy.Waynotice";
-pub(super) const CONTROL_PATH: &str = "/io/github/washkinazy/Waynotice";
 
 pub(super) const NOTIFICATIONS_XML: &str = r#"
 <node><interface name="org.freedesktop.Notifications">
@@ -34,25 +32,25 @@ pub(super) const NOTIFICATIONS_XML: &str = r#"
 </interface></node>
 "#;
 
-pub(super) const CONTROL_XML: &str = r#"
-<node><interface name="io.github.washkinazy.Waynotice">
-  <method name="GetStatus">
-    <arg name="dnd" type="b" direction="out"/>
-    <arg name="visible" type="u" direction="out"/>
-    <arg name="history" type="u" direction="out"/>
-  </method>
-  <method name="SetDnd"><arg type="b" direction="in"/></method>
-  <method name="ToggleDnd"><arg type="b" direction="out"/></method>
-  <method name="ShowHistory"/>
-  <method name="Dismiss"/>
-  <method name="Restore"/>
-  <method name="Reload"/>
-</interface></node>
-"#;
-
 pub(super) fn connect() -> Result<gio::DBusConnection> {
     gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
         .context("connect to the session D-Bus")
+}
+
+pub(super) fn connect_tray() -> Result<gio::DBusConnection> {
+    let address = gio::dbus_address_get_for_bus_sync(gio::BusType::Session, gio::Cancellable::NONE)
+        .context("find the session D-Bus address for the tray")?;
+    connect_at(&address).context("connect the tray to the session D-Bus")
+}
+
+pub(super) fn connect_at(address: &str) -> Result<gio::DBusConnection> {
+    Ok(gio::DBusConnection::for_address_sync(
+        address,
+        gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
+            | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION,
+        None,
+        gio::Cancellable::NONE,
+    )?)
 }
 
 pub(super) fn call(

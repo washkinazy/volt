@@ -1,4 +1,7 @@
 mod bus;
+mod control;
+#[cfg(test)]
+mod control_test;
 mod launch;
 mod model;
 mod tray;
@@ -6,6 +9,7 @@ mod ui;
 
 use std::{
     cell::RefCell,
+    path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -23,6 +27,7 @@ struct Controller {
     render: Option<glib::SourceId>,
     expiration: Option<glib::SourceId>,
     image_jobs: usize,
+    identity_jobs: usize,
 }
 
 type State = Rc<RefCell<Controller>>;
@@ -31,6 +36,7 @@ pub(crate) struct Service {
     connection: gio::DBusConnection,
     state: State,
     registrations: Vec<gio::RegistrationId>,
+    control: Option<control::Server>,
     owns_name: bool,
 }
 
@@ -38,6 +44,17 @@ impl Service {
     pub(crate) fn start() -> Result<Self> {
         let settings = settings()?;
         let connection = bus::connect()?;
+        let path = control::path(&connection)?;
+        let mut service = Self::start_on(connection, path, settings)?;
+        service.start_tray(bus::connect_tray());
+        Ok(service)
+    }
+
+    fn start_on(
+        connection: gio::DBusConnection,
+        control_path: PathBuf,
+        settings: Settings,
+    ) -> Result<Self> {
         let state_connection = connection.clone();
         let state = Rc::new_cyclic(|weak: &std::rc::Weak<RefCell<Controller>>| {
             let weak = weak.clone();
@@ -58,12 +75,14 @@ impl Service {
                 render: None,
                 expiration: None,
                 image_jobs: 0,
+                identity_jobs: 0,
             })
         });
         let mut service = Self {
             connection,
             state,
             registrations: Vec::new(),
+            control: None,
             owns_name: false,
         };
         service.register(
@@ -72,39 +91,47 @@ impl Service {
             bus::NOTIFICATIONS_XML,
             handle_standard,
         )?;
-        service.register(
-            bus::CONTROL_PATH,
-            bus::CONTROL,
-            bus::CONTROL_XML,
-            handle_control,
-        )?;
         bus::request_name(&service.connection)?;
         service.owns_name = true;
-
         let state = Rc::downgrade(&service.state);
+        service.control = Some(control::Server::start(
+            control_path,
+            move |method, parameters| {
+                let state = state.upgrade().context("Waynotice is stopping")?;
+                handle_control(&state, method, parameters)
+            },
+        )?);
+        Ok(service)
+    }
+
+    fn start_tray(&mut self, connection: Result<gio::DBusConnection>) {
+        // The tray can toggle DND and show history. Keep it off the connection
+        // addressed by applications that only have notification permission.
+        let state = Rc::downgrade(&self.state);
         let history_state = state.clone();
-        let tray = tray::start(
-            &service.connection,
-            move || {
-                if let Some(state) = history_state.upgrade() {
-                    if state.borrow().ui.history_visible() {
-                        handle_ui(&state, ui::Event::CloseHistory);
-                    } else {
-                        show_history(&mut state.borrow_mut());
+        let tray = connection.and_then(|connection| {
+            tray::start(
+                &connection,
+                move || {
+                    if let Some(state) = history_state.upgrade() {
+                        if state.borrow().ui.history_visible() {
+                            handle_ui(&state, ui::Event::CloseHistory);
+                        } else {
+                            show_history(&mut state.borrow_mut());
+                        }
                     }
-                }
-            },
-            move || {
-                if let Some(state) = state.upgrade() {
-                    toggle_dnd(&state);
-                }
-            },
-        );
+                },
+                move || {
+                    if let Some(state) = state.upgrade() {
+                        toggle_dnd(&state);
+                    }
+                },
+            )
+        });
         match tray {
-            Ok(tray) => service.state.borrow_mut().tray = Some(tray),
+            Ok(tray) => self.state.borrow_mut().tray = Some(tray),
             Err(error) => eprintln!("waynotice: notification tray unavailable: {error:#}"),
         }
-        Ok(service)
     }
 
     fn register(
@@ -146,6 +173,7 @@ impl Service {
 
 impl Drop for Service {
     fn drop(&mut self) {
+        self.control.take();
         let mut state = self.state.borrow_mut();
         for source in [state.render.take(), state.expiration.take()]
             .into_iter()
@@ -200,8 +228,12 @@ fn handle_standard(
         }
         "Notify" => {
             let (request, paths) = bus::request(sender, parameters)?;
+            let candidate = launch::candidate(&request);
             let (id, events) = state.borrow_mut().center.notify(request, Instant::now());
             load_icon(state, id, paths);
+            if let Some(name) = candidate {
+                verify_history_application(state, id, name, sender.to_owned());
+            }
             update(state, events);
             Some((id,).to_variant())
         }
@@ -221,7 +253,6 @@ fn handle_standard(
 
 fn handle_control(
     state: &State,
-    _sender: &str,
     method: &str,
     parameters: &glib::Variant,
 ) -> Result<Option<glib::Variant>> {
@@ -321,7 +352,11 @@ fn show_history(state: &mut Controller) {
         .ui
         .show_history(center.history(), center.dnd(), |entry| {
             center.has_history_default(entry.id)
-                || launch::application(&entry.notification).is_some()
+                || entry
+                    .verified_desktop_id
+                    .get()
+                    .and_then(|id| gio::DesktopAppInfo::new(id))
+                    .is_some()
         });
 }
 
@@ -335,7 +370,8 @@ fn open_history_entry(state: &State, id: u32) {
             .center
             .history()
             .find(|entry| entry.id == id)
-            .and_then(|entry| launch::application(&entry.notification));
+            .and_then(|entry| entry.verified_desktop_id.get())
+            .and_then(|id| gio::DesktopAppInfo::new(id));
         if let Some(application) = application {
             match launch::open(&application) {
                 Ok(()) => controller.ui.hide_history(),
@@ -348,6 +384,33 @@ fn open_history_entry(state: &State, id: u32) {
     }
     drop(controller);
     update(state, events);
+}
+
+fn verify_history_application(state: &State, id: u32, name: String, sender: String) {
+    let (target, connection) = {
+        let mut controller = state.borrow_mut();
+        if controller.identity_jobs >= 16 {
+            return;
+        }
+        let Some(entry) = controller.center.history().find(|entry| entry.id == id) else {
+            return;
+        };
+        let target = Rc::downgrade(&entry.verified_desktop_id);
+        controller.identity_jobs += 1;
+        (target, controller.connection.clone())
+    };
+    let state = Rc::downgrade(state);
+    glib::spawn_future_local(async move {
+        let verified = launch::verify(&connection, &name, &sender).await;
+        if let Some(state) = state.upgrade() {
+            state.borrow_mut().identity_jobs -= 1;
+            // A replacement gets a new slot even if it retains its notification ID.
+            if let (Some(verified), Some(target)) = (verified, target.upgrade()) {
+                let _ = target.set(verified);
+                update(&state, Vec::new());
+            }
+        }
+    });
 }
 
 fn load_icon(state: &State, id: u32, paths: Vec<String>) {
@@ -438,15 +501,9 @@ pub(crate) fn command(group: &str, operation: &str) -> Result<()> {
         ("dnd", "toggle") => ("ToggleDnd", None),
         _ => bail!("unknown {group} command {operation}; see waynotice --help"),
     };
-    let response = bus::call(
-        &bus::connect()?,
-        bus::NAME,
-        bus::CONTROL_PATH,
-        bus::CONTROL,
-        method,
-        parameters.as_ref(),
-    )
-    .context("start the Waynotice notification service to use this command")?;
+    let path = control::path(&bus::connect()?)?;
+    let response = control::call(&path, method, parameters.as_ref())
+        .context("start the Waynotice notification service to use this command")?;
     if method == "GetStatus" {
         let (dnd, visible, history) = response
             .get::<(bool, u32, u32)>()
