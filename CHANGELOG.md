@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.6](https://github.com/washkinazy/waynotice/compare/v0.3.5...v0.3.6) (2027-01-02)
+
+
+### Bug Fixes
+
+* isolate notification controls and address Waynotice audit findings ([#41](https://github.com/washkinazy/waynotice/issues/41)) ([e076f6d](https://github.com/washkinazy/waynotice/commit/e076f6da274c060d431674e9cd3fc7a3c6d6e513))
+
 ## [0.3.5](https://github.com/washkinazy/waynotice/compare/v0.3.4...v0.3.5) (2027-01-01)
 
 
